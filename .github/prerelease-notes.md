@@ -1,4 +1,12 @@
-**Beta: not the stable release.** This build makes dictation work in **remote desktops and VMs that block copy and paste**, and fixes a freeze.
+**Beta: not the stable release.** This build gives Mynah **a new look**, makes dictation work in **remote desktops and VMs that block copy and paste**, and fixes slow and frozen dictations.
+
+### New in beta 5
+- **A new look.** Every screen is redesigned, with a new icon. Mynah is dark by default; switch to light or match your Mac in **Settings › System › Appearance**.
+- **Fewer 20–30 second waits on a simple dictation.** On Macs with 24 GB of memory or more (and not in Low Power Mode), Mynah keeps its models ready between dictations so macOS doesn't page them out.
+- **Using the hotkey in a keyboard shortcut no longer starts a dictation.** If you press another key within a second of holding the hotkey, Mynah quietly cancels the recording.
+- **The engine restarts itself if it crashes**, up to twice in ten minutes.
+- **A short phrase in a long, quiet recording is no longer dropped** as silence.
+- **Dictionary words are matched about ten times faster** on long dictations, and one-letter entries such as "W" no longer cause an error.
 
 ### New in beta 4
 - **Dictations typed into a remote session are spaced after the previous one**, instead of running into it. Mynah can't see the text inside a remote desktop, so it goes by what it last typed there in the past 5 minutes.
@@ -17,6 +25,8 @@
 - **Mynah keeps its own log** at `~/Library/Logs/Mynah/app.log`, next to `engine.log`. If Mynah stops responding for more than 5 seconds, it notes it there and saves a `hang-*.txt` snapshot next to it. Send those along when reporting a freeze; no admin account needed.
 
 ### What to try
+- Look through every screen in both dark and light, and say what looks off.
+- Dictate after leaving the Mac idle for an hour or more: it should not take 20 seconds.
 - Dictate right after a call ends, while its notes are being written.
 - Dictate into a Windows session in Windows App, including punctuation like `?`, `!`, `:` and quotes.
 - Switch to another app while a long dictation is being typed: typing stops.
