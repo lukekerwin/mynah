@@ -56,6 +56,8 @@ rsync -a --exclude '__pycache__' --exclude '*.pyc' "$ROOT/engine/src" "$RES/engi
 cp "$UV_BIN" "$RES/bin/uv"
 cp "$ROOT/assets/AppIcon.icns" "$ROOT/assets/MenuBarIcon.png" "$ROOT/assets/MenuBarIcon@2x.png" "$RES/"
 cp "$ROOT/LICENSE" "$RES/"
+# Inter, the UI typeface (SIL Open Font License).
+cp "$ROOT/assets/fonts/InterVariable.ttf" "$ROOT/assets/fonts/Inter-LICENSE.txt" "$RES/"
 
 cat > "$OUT/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

@@ -50,6 +50,29 @@ enum HotkeyChoice: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Dark unless the user picks otherwise.
+enum AppearanceChoice: String, Codable, CaseIterable, Identifiable {
+    case dark, light, system
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .dark: return "Dark"
+        case .light: return "Light"
+        case .system: return "Match system"
+        }
+    }
+
+    var appearance: NSAppearance? {
+        switch self {
+        case .dark: return NSAppearance(named: .darkAqua)
+        case .light: return NSAppearance(named: .aqua)
+        case .system: return nil
+        }
+    }
+}
+
 /// User settings, persisted as JSON in ~/Library/Application Support/Mynah/settings.json.
 final class SettingsStore: ObservableObject {
     struct Data: Codable {
@@ -68,6 +91,7 @@ final class SettingsStore: ObservableObject {
         /// the user picks another; empty only on Macs without one (uses the system default).
         var inputDevice = AudioDevices.builtInUID ?? ""
         var onboarded = false
+        var appearance: AppearanceChoice = .dark
         var meetings = MeetingSettings()
 
         /// Gemma 4 E4B (~5 GB) + Parakeet (~3.7 GB) is comfortable on 16 GB+ Macs.
@@ -96,6 +120,7 @@ final class SettingsStore: ObservableObject {
             pauseMedia = try c.decodeIfPresent(Bool.self, forKey: .pauseMedia) ?? d.pauseMedia
             inputDevice = try c.decodeIfPresent(String.self, forKey: .inputDevice) ?? d.inputDevice
             onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? d.onboarded
+            appearance = (try? c.decodeIfPresent(AppearanceChoice.self, forKey: .appearance)) ?? d.appearance
             meetings = (try? c.decodeIfPresent(MeetingSettings.self, forKey: .meetings)) ?? d.meetings
         }
     }

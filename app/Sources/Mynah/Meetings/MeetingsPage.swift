@@ -3,6 +3,16 @@ import GRDB
 import MynahCore
 import SwiftUI
 
+private extension View {
+    func meetingSurface(fill: Color = Theme.card, border: Color = Theme.border) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+        return frame(maxWidth: .infinity, alignment: .leading)
+            .background(fill)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(border))
+    }
+}
+
 // MARK: - Meetings list
 
 @MainActor
@@ -90,12 +100,12 @@ struct MeetingsPage: View {
     }
 
     private var list: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 22) {
             HStack(alignment: .top) {
-                PageHeader(title: "Meetings", subtitle: "Calls Mynah recorded and wrote up, all on this Mac.")
+                PageHeader(title: "Meetings", subtitle: "Recordings, transcripts and notes stay on this Mac.")
                 Spacer()
                 if case .idle = meetings.state, settings.data.meetings.enabled {
-                    RecordMenu(meetings: meetings)
+                    RecordMenu(meetings: meetings).padding(.top, 4)
                 }
             }
 
@@ -118,49 +128,53 @@ struct MeetingsPage: View {
             if !model.query.isEmpty {
                 results
             } else if model.meetings.isEmpty {
-                Card {
-                    EmptyHint(symbol: "person.2.wave.2",
-                              text: settings.data.meetings.enabled
-                                  ? "No meetings yet. Mynah records the next Teams call, or pick an app under Record."
-                                  : "Turn on meeting capture in Settings and your calls will show up here.")
-                }
+                EmptyHint(symbol: "person.2.wave.2",
+                          text: settings.data.meetings.enabled
+                              ? "No meetings yet. Mynah records the next Teams call, or pick an app under Record."
+                              : "Turn on meeting capture in Settings and your calls will show up here.")
+                    .padding(18).meetingSurface()
             } else {
                 ForEach(model.days, id: \.label) { day in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(day.label).font(Theme.caption.weight(.semibold)).foregroundStyle(Theme.inkTertiary)
-                            .textCase(.uppercase).padding(.leading, 2)
-                        Card(padding: 6) {
-                            VStack(spacing: 0) {
-                                ForEach(Array(day.meetings.enumerated()), id: \.element.id) { index, m in
-                                    if index > 0 { RowDivider().padding(.horizontal, 10) }
-                                    MeetingRow(meeting: m, live: meetings.recording?.meetingID == m.id,
-                                               elapsed: meetings.elapsed) {
-                                        focus = MeetingFocus(meetingID: m.id)
-                                    }
+                    HStack(spacing: 0) {
+                        Text(day.label)
+                            .font(Theme.editorial(17)).foregroundStyle(Theme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(18)
+                            .frame(width: 152, alignment: .leading)
+                            .frame(maxHeight: .infinity, alignment: .topLeading)
+                            .background(Theme.accentSoft)
+                        VStack(spacing: 0) {
+                            ForEach(Array(day.meetings.enumerated()), id: \.element.id) { index, m in
+                                if index > 0 { RowDivider().padding(.horizontal, 12) }
+                                MeetingRow(meeting: m, live: meetings.recording?.meetingID == m.id,
+                                           elapsed: meetings.elapsed) {
+                                    focus = MeetingFocus(meetingID: m.id)
                                 }
                             }
                         }
+                        .padding(6)
                     }
+                    .meetingSurface()
                 }
             }
         }
     }
 
     private var results: some View {
-        Card(padding: 6) {
+        VStack(spacing: 0) {
             if model.hits.isEmpty {
-                EmptyHint(symbol: "magnifyingglass", text: "Nothing matches “\(model.query)”.").padding(10)
+                EmptyHint(symbol: "magnifyingglass", text: "Nothing matches “\(model.query)”.").padding(12)
             } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(model.hits.enumerated()), id: \.element.id) { index, hit in
-                        if index > 0 { RowDivider().padding(.horizontal, 10) }
-                        SearchHitRow(hit: hit, meeting: hit.meetingID.flatMap(model.meeting)) {
-                            if let id = hit.meetingID { focus = MeetingFocus(meetingID: id, time: hit.timeS) }
-                        }
+                ForEach(Array(model.hits.enumerated()), id: \.element.id) { index, hit in
+                    if index > 0 { RowDivider().padding(.horizontal, 12) }
+                    SearchHitRow(hit: hit, meeting: hit.meetingID.flatMap(model.meeting)) {
+                        if let id = hit.meetingID { focus = MeetingFocus(meetingID: id, time: hit.timeS) }
                     }
                 }
             }
         }
+        .padding(6)
+        .meetingSurface()
     }
 }
 
@@ -175,9 +189,9 @@ private struct RecordMenu: View {
             }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "record.circle").font(.system(size: 11, weight: .semibold))
+                Image(systemName: "record.circle").font(Theme.font(11, .semibold))
                 Text("Record")
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                Image(systemName: "chevron.down").font(Theme.font(9, .bold))
             }
         }
         .menuStyle(.button)
@@ -192,22 +206,21 @@ private struct EnableBanner: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "person.2.wave.2").font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.teal)
+            Image(systemName: "person.2.wave.2").font(Theme.font(16, .medium)).foregroundStyle(Theme.accent)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Meeting capture is off").font(Theme.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                Text("Meeting capture is off").font(Theme.font(13, .semibold)).foregroundStyle(Theme.ink)
                 Text("Mynah can notice Teams calls, record them, and write a transcript, summary and to-dos.")
                     .font(Theme.caption).foregroundStyle(Theme.inkSecondary)
             }
             Spacer()
-            Button("Turn on") { page = .settings }.buttonStyle(.accent)
+            Button("Turn on") { page = .settings }.buttonStyle(.accent).fixedSize()
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.tealSoft))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.teal.opacity(0.3)))
+        .padding(18)
+        .meetingSurface(fill: Theme.accentSoft, border: Theme.accent.opacity(0.3))
     }
 }
 
-/// The card at the top of the list while a call is being recorded.
+/// Recording controls shared by the list and the live meeting page.
 struct LiveMeetingCard: View {
     @ObservedObject var meetings: MeetingController
     @ObservedObject var settings: SettingsStore
@@ -215,23 +228,29 @@ struct LiveMeetingCard: View {
     var open: (() -> Void)?
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            LiveDot(color: Theme.coral)
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    Text(recording.title).font(Theme.heading).foregroundStyle(Theme.ink).lineLimit(1)
-                    Text(meetings.elapsed).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.inkSecondary)
+                    LiveDot(color: Theme.danger)
+                    Text(open == nil ? "Recording" : recording.title)
+                        .font(Theme.heading).foregroundStyle(Theme.ink).lineLimit(1)
+                    Text(meetings.elapsed).font(Theme.font(14, .semibold).monospacedDigit())
+                        .foregroundStyle(Theme.danger).fixedSize()
                 }
-                Text(note).font(Theme.caption).foregroundStyle(noteColor)
+                Text(note).font(Theme.body).lineSpacing(2).foregroundStyle(noteColor)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 8)
-            Button(recording.paused ? "Resume mic" : "Pause mic") { meetings.togglePauseMic() }.buttonStyle(.quiet)
-            Button("Stop") { meetings.stop(discard: false) }.buttonStyle(.quiet)
+            Spacer(minLength: 0)
+            Button(recording.paused ? "Resume mic" : "Pause mic") { meetings.togglePauseMic() }
+                .buttonStyle(.quiet).fixedSize()
+            Button { meetings.stop(discard: false) } label: {
+                Label("Stop", systemImage: "stop.fill").foregroundStyle(Theme.danger)
+            }
+            .buttonStyle(.quiet).fixedSize()
             if let open { Button("Open") { open() }.buttonStyle(.accent) }
         }
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.coralSoft))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.coral.opacity(0.3)))
+        .padding(18)
+        .meetingSurface(fill: Theme.dangerSoft, border: Theme.danger.opacity(0.3))
     }
 
     private var note: String {
@@ -240,13 +259,13 @@ struct LiveMeetingCard: View {
         if meetings.teamsMuted == true, settings.data.meetings.teamsMuteDetection { return "You're muted in Teams, so only the others are being recorded." }
         if meetings.teamsMuteUnreadable {
             return Permissions.accessibilityGranted
-                ? "Can't see Teams' mute button, so your mic is recorded even while you're muted."
+                ? "Mynah can’t read the mute button in Teams. Your mic is being recorded even when you’re muted."
                 : "Allow Accessibility in System Settings so Mynah can skip your mic while you're muted in Teams."
         }
         return "Recording \(recording.app.name) and your mic. The transcript writes itself as the call goes on."
     }
 
-    private var noteColor: Color { meetings.permissionProblem ? Theme.coral : Theme.inkSecondary }
+    private var noteColor: Color { meetings.permissionProblem ? Theme.danger : Theme.inkSecondary }
 }
 
 private struct AskingCard: View {
@@ -254,17 +273,16 @@ private struct AskingCard: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "phone.fill").foregroundStyle(Theme.amber)
+            Image(systemName: "phone.fill").foregroundStyle(Theme.liveInk)
             VStack(alignment: .leading, spacing: 2) {
-                Text("A Teams call is in progress").font(Theme.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                Text("A Teams call is in progress").font(Theme.font(13, .semibold)).foregroundStyle(Theme.ink)
                 Text("Record and transcribe it on this Mac?").font(Theme.caption).foregroundStyle(Theme.inkSecondary)
             }
             Spacer()
-            Button("Record this call") { meetings.recordAskedCall() }.buttonStyle(.accent)
+            Button("Record this call") { meetings.recordAskedCall() }.buttonStyle(.accent).fixedSize()
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.amberSoft))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.amber.opacity(0.35)))
+        .padding(18)
+        .meetingSurface(fill: Theme.liveSoft, border: Theme.live.opacity(0.35))
     }
 }
 
@@ -274,16 +292,17 @@ struct SearchField: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.inkTertiary)
+            Image(systemName: "magnifyingglass").font(Theme.font(12, .medium)).foregroundStyle(Theme.inkTertiary)
             TextField(prompt, text: $text).textFieldStyle(.plain).font(Theme.body)
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.inkTertiary)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .padding(.horizontal, 14).padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).fill(Theme.card))
         .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).strokeBorder(Theme.border))
     }
@@ -296,7 +315,7 @@ struct MeetingStatusBadge: View {
         switch status {
         case .recording: StatusBadge(kind: .warn, text: "Recording")
         case .transcribing: StatusBadge(kind: .busy, text: "Transcribing")
-        case .queued: StatusBadge(kind: .busy, text: "Notes coming up")
+        case .queued: StatusBadge(kind: .busy, text: "Notes queued")
         case .summarizing: StatusBadge(kind: .busy, text: "Writing notes")
         case .done: StatusBadge(kind: .ok, text: "Notes ready")
         case .failed: StatusBadge(kind: .warn, text: "Notes failed")
@@ -316,27 +335,29 @@ private struct MeetingRow: View {
         Button(action: open) {
             HStack(spacing: 12) {
                 Image(systemName: live ? "record.circle" : appSymbol)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(live ? Theme.coral : Theme.inkTertiary)
+                    .font(Theme.font(14, .medium))
+                    .foregroundStyle(live ? Theme.danger : Theme.inkTertiary)
                     .frame(width: 22)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(meeting.title).font(Theme.body.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(1)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        Text(meeting.title).font(Theme.font(14, .semibold)).foregroundStyle(Theme.ink).lineLimit(2)
+                        Spacer(minLength: 0)
+                        if meeting.status != .done { MeetingStatusBadge(status: meeting.status).fixedSize() }
+                    }
                     HStack(spacing: 6) {
                         Text(meeting.startedAt.formatted(date: .omitted, time: .shortened))
                         Text("·")
                         Text(live ? elapsed : (meeting.duration.map(Self.duration) ?? "In progress"))
                         Text("·")
-                        Text(meeting.appName)
+                        Text(meeting.appName).lineLimit(1)
                     }
                     .font(Theme.caption).foregroundStyle(Theme.inkSecondary)
                 }
-                Spacer(minLength: 8)
-                if meeting.status != .done { MeetingStatusBadge(status: meeting.status) }
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                Image(systemName: "chevron.right").font(Theme.font(10, .semibold))
                     .foregroundStyle(hover ? Theme.inkSecondary : Theme.inkTertiary)
             }
-            .padding(.horizontal, 10).padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hover ? Theme.well : .clear))
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(hover ? Theme.well : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -362,21 +383,21 @@ private struct SearchHitRow: View {
     var body: some View {
         Button(action: open) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: icon).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.inkTertiary)
+                Image(systemName: icon).font(Theme.font(13, .medium)).foregroundStyle(Theme.inkTertiary)
                     .frame(width: 22).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
-                        Text(meeting?.title ?? "To-do").font(Theme.body.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(1)
+                        Text(meeting?.title ?? "To-do").font(Theme.font(13, .medium)).foregroundStyle(Theme.ink).lineLimit(1)
                         if let t = hit.timeS {
                             Text(TranscriptFormatter.timestamp(t)).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.inkTertiary)
                         }
                     }
-                    Text(hit.snippet).font(Theme.caption).foregroundStyle(Theme.inkSecondary).lineLimit(2)
+                    Text(hit.snippet).font(Theme.body).foregroundStyle(Theme.inkSecondary).lineLimit(2)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10).padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hover ? Theme.well : .clear))
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(hover ? Theme.well : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -466,10 +487,12 @@ struct MeetingDetailPage: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            BackButton(title: "Meetings", action: back)
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 12) {
+                BackButton(title: "Meetings", action: back)
+                if let m = model.content.meeting { header(m) }
+            }
             if let m = model.content.meeting {
-                header(m)
                 if let r = meetings.recording, r.meetingID == m.id {
                     LiveMeetingCard(meetings: meetings, settings: settings, recording: r)
                 } else if m.status != .done, m.status != .noSpeech {
@@ -480,18 +503,16 @@ struct MeetingDetailPage: View {
                 if meetings.findingSpeakers.contains(m.id) {
                     HStack(spacing: 12) {
                         ProgressView().controlSize(.small)
-                        Text("Finding who spoke when…").font(Theme.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                        Text("Finding who spoke when…").font(Theme.font(13, .semibold)).foregroundStyle(Theme.ink)
                     }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.card))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.border))
+                    .padding(18)
+                    .meetingSurface()
                 } else if !model.content.speakers.isEmpty {
                     SpeakersCard(meeting: m, content: model.content, meetings: meetings)
                 }
                 transcript(m)
             } else {
-                Card { EmptyHint(symbol: "trash", text: "This meeting was deleted.") }
+                EmptyHint(symbol: "trash", text: "This meeting was deleted.").padding(18).meetingSurface()
             }
         }
         .onAppear { title = model.content.meeting?.title ?? "" }
@@ -530,7 +551,7 @@ struct MeetingDetailPage: View {
 
     private func header(_ m: Meeting) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
+            HStack(spacing: 12) {
                 if renaming {
                     TextField("Title", text: $title)
                         .textFieldStyle(.plain)
@@ -567,12 +588,13 @@ struct MeetingDetailPage: View {
                     Divider()
                     Button("Delete meeting…", role: .destructive) { confirmDelete = true }
                 } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.inkSecondary)
+                    Image(systemName: "ellipsis").font(Theme.font(13, .semibold)).foregroundStyle(Theme.inkSecondary)
                         .frame(width: 30, height: 30)
-                        .background(Circle().fill(Theme.card))
-                        .overlay(Circle().strokeBorder(Theme.border))
+                        .background(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).fill(Theme.card))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).strokeBorder(Theme.border))
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Meeting actions").help("Meeting actions")
             }
             HStack(spacing: 8) {
                 Text(Self.longDate.string(from: m.startedAt))
@@ -582,7 +604,10 @@ struct MeetingDetailPage: View {
                 }
                 Text("·")
                 Text(m.appName)
-                MeetingStatusBadge(status: m.status).padding(.leading, 4)
+                Spacer(minLength: 0)
+                if meetings.recording?.meetingID != m.id {
+                    MeetingStatusBadge(status: m.status).fixedSize()
+                }
             }
             .font(Theme.caption).foregroundStyle(Theme.inkSecondary)
         }
@@ -600,12 +625,12 @@ struct MeetingDetailPage: View {
         }()
         HStack(spacing: 12) {
             if m.status == .failed {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.coral)
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.danger)
             } else {
                 ProgressView().controlSize(.small)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(text).font(Theme.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                Text(text).font(Theme.font(13, .semibold)).foregroundStyle(Theme.ink)
                 Text(detail).font(Theme.caption).foregroundStyle(Theme.inkSecondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
@@ -613,87 +638,98 @@ struct MeetingDetailPage: View {
                 Button(m.status == .failed ? "Retry" : "Write now") { meetings.summaries.summarizeNow(m.id) }.buttonStyle(.quiet)
             }
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.border))
+        .padding(18)
+        .meetingSurface()
     }
 
     private func summary(_ s: MeetingSummary) -> some View {
-        Card(title: "Notes", subtitle: "Written by \(s.model) on this Mac.") {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(s.tldr).font(Theme.display(15, weight: .medium)).foregroundStyle(Theme.ink)
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(s.tldr).font(Theme.editorial(19)).lineSpacing(3).foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                bullets("Key points", s.keyPoints, symbol: "circle.fill", size: 6)
-                bullets("Decisions", s.decisions, symbol: "checkmark.circle.fill", size: 11)
-                bullets("Open questions", s.openQuestions, symbol: "questionmark.circle.fill", size: 11)
+                Text("Notes by \(s.model) on this Mac").font(Theme.caption).foregroundStyle(Theme.inkSecondary)
             }
+            .padding(.leading, 16)
+            .overlay(alignment: .leading) { Capsule().fill(Theme.accent).frame(width: 3) }
+            .padding(20)
+            .meetingSurface(fill: Theme.accentSoft, border: Theme.accent.opacity(0.22))
+
+            bullets("Key points", s.keyPoints, symbol: "circle.fill", size: 6)
+            bullets("Decisions", s.decisions, symbol: "checkmark.circle.fill", size: 12)
+            bullets("Open questions", s.openQuestions, symbol: "questionmark.circle.fill", size: 12)
         }
     }
 
     @ViewBuilder private func bullets(_ title: String, _ items: [String], symbol: String, size: CGFloat) -> some View {
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(Theme.caption.weight(.semibold)).foregroundStyle(Theme.inkTertiary).textCase(.uppercase)
+            VStack(alignment: .leading, spacing: 14) {
+                Text(title).font(Theme.editorial(19)).foregroundStyle(Theme.ink)
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: symbol).font(.system(size: size, weight: .semibold)).foregroundStyle(Theme.teal)
-                            .frame(width: 12)
-                        Text(item).font(Theme.body).foregroundStyle(Theme.ink)
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: symbol).font(Theme.font(size, .semibold)).foregroundStyle(Theme.accent)
+                            .frame(width: 14, height: 16)
+                        Text(item).font(Theme.body).lineSpacing(2).foregroundStyle(Theme.ink)
                             .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     }
                 }
             }
+            .padding(.horizontal, 18).padding(.vertical, 20)
+            .meetingSurface()
         }
     }
 
     private func items(_ m: Meeting) -> some View {
-        Card(title: "To-dos") {
-            VStack(spacing: 0) {
-                if model.content.items.isEmpty {
-                    EmptyHint(symbol: "checklist",
-                              text: m.status == .done ? "No to-dos came out of this one." : "To-dos appear once the notes are written.")
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("To-dos").font(Theme.editorial(19)).foregroundStyle(Theme.ink)
+                Spacer()
+                AddItemButton(store: meetings.store, meetingID: m.id)
+            }
+            if model.content.items.isEmpty {
+                Text(m.status == .done ? "No to-dos came out of this one." : "To-dos appear once the notes are written.")
+                    .font(Theme.body).foregroundStyle(Theme.inkSecondary)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(model.content.items.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 { RowDivider() }
+                        ActionItemRow(item: item, store: meetings.store, meetingTitle: nil) { t in focusTime = t }
+                    }
                 }
-                ForEach(Array(model.content.items.enumerated()), id: \.element.id) { index, item in
-                    if index > 0 { RowDivider() }
-                    ActionItemRow(item: item, store: meetings.store, meetingTitle: nil) { t in focusTime = t }
-                }
-                HStack {
-                    Spacer()
-                    AddItemButton(store: meetings.store, meetingID: m.id)
-                }
-                .padding(.top, 10)
             }
         }
+        .padding(.horizontal, 18).padding(.top, 18)
+        .padding(.bottom, model.content.items.isEmpty ? 18 : 4)
+        .meetingSurface()
     }
 
     private func transcript(_ m: Meeting) -> some View {
-        Card(padding: 20) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 10) {
-                    Text("Transcript").font(Theme.heading).foregroundStyle(Theme.ink)
-                    Spacer()
-                    if !model.content.lines.isEmpty {
-                        SpeakerFilter(selection: $speakerFilter)
-                        Button(copied ? "Copied" : "Copy") { copy() }.buttonStyle(.quiet)
-                    }
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 10) {
+                Text("Transcript").font(Theme.editorial(19)).foregroundStyle(Theme.ink)
+                Spacer()
+                if !model.content.lines.isEmpty {
+                    Segmented(options: [(nil, "All"), (.you, "You"), (.others, "Others")], selection: $speakerFilter)
+                    Button(copied ? "Copied" : "Copy") { copy() }.buttonStyle(.quiet)
                 }
-                if model.content.lines.isEmpty {
-                    EmptyHint(symbol: "text.quote", text: m.status == .recording ? "Nothing said yet." : "No transcript for this meeting.")
-                } else {
-                    ScrollViewReader { proxy in
-                        LazyVStack(alignment: .leading, spacing: 14) {
-                            ForEach(visibleLines) { line in
-                                TranscriptLineRow(line: line, highlighted: isFocused(line), meetingID: m.id,
-                                                  personID: model.content.speakers.first { $0.label == line.speakerLabel }?.personID,
-                                                  people: model.content.people, meetings: meetings).id(line.id)
-                            }
+            }
+            if model.content.lines.isEmpty {
+                EmptyHint(symbol: "text.quote", text: m.status == .recording ? "Nothing said yet." : "No transcript for this meeting.")
+            } else {
+                ScrollViewReader { proxy in
+                    LazyVStack(alignment: .leading, spacing: 20) {
+                        ForEach(visibleLines) { line in
+                            TranscriptLineRow(line: line, highlighted: isFocused(line), meetingID: m.id,
+                                              personID: model.content.speakers.first { $0.label == line.speakerLabel }?.personID,
+                                              people: model.content.people, meetings: meetings).id(line.id)
                         }
-                        .onAppear { scroll(proxy) }
-                        .onChange(of: focusTime) { _, _ in scroll(proxy) }
                     }
+                    .onAppear { scroll(proxy) }
+                    .onChange(of: focusTime) { _, _ in scroll(proxy) }
                 }
             }
         }
+        .padding(18)
+        .meetingSurface()
     }
 
     private var visibleLines: [TranscriptLine] {
@@ -735,41 +771,14 @@ struct BackButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold))
-                Text(title).font(Theme.caption.weight(.semibold))
+                Image(systemName: "chevron.left").font(Theme.font(10, .bold))
+                Text(title).font(Theme.font(11.5, .semibold))
             }
             .foregroundStyle(hover ? Theme.ink : Theme.inkSecondary)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
-    }
-}
-
-private struct SpeakerFilter: View {
-    @Binding var selection: Track?
-
-    var body: some View {
-        HStack(spacing: 2) {
-            option(nil, "All")
-            option(.you, "You")
-            option(.others, "Others")
-        }
-        .padding(2)
-        .background(Capsule().fill(Theme.well))
-        .overlay(Capsule().strokeBorder(Theme.border))
-    }
-
-    private func option(_ track: Track?, _ label: String) -> some View {
-        let on = selection == track
-        return Button { withAnimation(.easeOut(duration: 0.15)) { selection = track } } label: {
-            Text(label).font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(on ? Theme.ink : Theme.inkSecondary)
-                .padding(.horizontal, 9).padding(.vertical, 4)
-                .background(Capsule().fill(on ? Theme.card : .clear).shadow(color: .black.opacity(on ? 0.08 : 0), radius: 1, y: 1))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -781,28 +790,35 @@ private struct TranscriptLineRow: View {
     var people: [Person]
     let meetings: MeetingController
 
+    private var speaker: some View {
+        SpeakerChip(track: line.track, name: line.speakerName)
+            .frame(maxWidth: 76, alignment: .leading)
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .trailing, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
                 if let label = line.speakerLabel {
                     SpeakerNameMenu(meetingID: meetingID, label: label, current: line.speakerName ?? "",
                                     personID: personID, people: people, meetings: meetings) {
-                        SpeakerChip(track: line.track, name: line.speakerName)
+                        speaker
                     }
-                    .help("Who is this?")
+                    .help("Set the name for \(line.speakerName ?? label)")
                 } else {
-                    SpeakerChip(track: line.track, name: line.speakerName)
+                    speaker
                 }
                 Text(TranscriptFormatter.timestamp(line.startS))
-                    .font(.system(size: 10.5, weight: .medium).monospacedDigit()).foregroundStyle(Theme.inkTertiary)
+                    .font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.inkTertiary)
             }
-            .frame(width: 84, alignment: .trailing)
-            Text(line.text).font(Theme.body).foregroundStyle(Theme.ink)
+            .frame(width: 76, alignment: .leading)
+            Text(line.text).font(Theme.body).lineSpacing(3).foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(highlighted ? Theme.tealSoft : .clear))
+        .background {
+            RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+                .fill(highlighted ? Theme.accentSoft : .clear).padding(-8)
+        }
         .animation(.easeOut(duration: 0.3), value: highlighted)
     }
 }
@@ -816,7 +832,10 @@ private struct SpeakersCard: View {
     @ObservedObject var meetings: MeetingController
 
     var body: some View {
-        Card(title: "Speakers", subtitle: "Name a voice once and Mynah recognizes it in later calls.") {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Speakers").font(Theme.editorial(19)).foregroundStyle(Theme.ink)
+            Text("Name a voice once and Mynah recognizes it in later calls.")
+                .font(Theme.caption).foregroundStyle(Theme.inkSecondary)
             VStack(spacing: 0) {
                 ForEach(Array(content.speakers.enumerated()), id: \.element.id) { index, s in
                     if index > 0 { RowDivider() }
@@ -824,7 +843,7 @@ private struct SpeakersCard: View {
                 }
                 if notesOutdated {
                     HStack(spacing: 10) {
-                        Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Theme.teal)
+                        Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Theme.accent)
                         Text("Names changed after the notes were written.").font(Theme.caption).foregroundStyle(Theme.inkSecondary)
                         Spacer()
                         Button("Write notes again") { meetings.summaries.summarizeNow(meeting.id) }.buttonStyle(.quiet)
@@ -833,6 +852,9 @@ private struct SpeakersCard: View {
                 }
             }
         }
+        .padding(.horizontal, 18).padding(.top, 18)
+        .padding(.bottom, notesOutdated ? 18 : 4)
+        .meetingSurface()
     }
 
     private func row(_ s: MeetingSpeaker) -> some View {
@@ -840,21 +862,27 @@ private struct SpeakersCard: View {
         let known = s.personID != nil
         return HStack(spacing: 12) {
             Text(known ? String(name.prefix(1)).uppercased() : "\(s.number)")
-                .font(.system(size: 12, weight: .bold, design: .rounded))
-                .foregroundStyle(known ? Theme.teal : Theme.inkSecondary)
+                .font(Theme.font(12, .bold))
+                .foregroundStyle(known ? Theme.accent : Theme.inkSecondary)
                 .frame(width: 28, height: 28)
-                .background(Circle().fill(known ? Theme.tealSoft : Theme.well))
+                .background(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).fill(known ? Theme.accentSoft : Theme.well))
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(Theme.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                Text(name).font(Theme.font(13, .semibold)).foregroundStyle(Theme.ink)
                 Text(detail(s)).font(Theme.caption).foregroundStyle(Theme.inkSecondary)
             }
             Spacer()
             SpeakerNameMenu(meetingID: meeting.id, label: s.label, current: name, personID: s.personID,
                             people: content.people, meetings: meetings) {
-                Text(known ? "Change" : "Name…").font(Theme.caption.weight(.semibold)).foregroundStyle(Theme.teal)
+                HStack(spacing: 5) {
+                    Text(known ? "Change" : "Name speaker").font(Theme.font(12, .semibold))
+                    Image(systemName: "chevron.down").font(Theme.font(9, .bold))
+                }
+                .foregroundStyle(Theme.accent)
+                .frame(minHeight: 28)
+                .contentShape(Rectangle())
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 14)
     }
 
     private func detail(_ s: MeetingSpeaker) -> String {
@@ -963,32 +991,39 @@ struct ToDosPage: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 22) {
             HStack(alignment: .top) {
-                PageHeader(title: "To-dos", subtitle: "Pulled out of your meeting notes, plus anything you add yourself.")
+                PageHeader(title: "To-dos", subtitle: "Tasks from your meeting notes, plus any you add here.")
                 Spacer()
                 AddItemButton(store: model.controller.store, meetingID: nil, prominent: true)
+                    .fixedSize().padding(.top, 4)
             }
-            HStack(spacing: 10) {
-                Segmented(options: [(true, "Mine"), (false, "Everyone's")], selection: $model.mineOnly)
-                Segmented(options: [(false, "Open"), (true, "Done")], selection: $model.showCompleted)
+            HStack(spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(model.items.count.formatted()).font(Theme.stat).foregroundStyle(Theme.accent)
+                    Text(model.showCompleted ? "completed" : "open")
+                        .font(Theme.body).foregroundStyle(Theme.inkSecondary)
+                }
                 Spacer()
+                Segmented(options: [(true, "Mine"), (false, "Everyone’s")], selection: $model.mineOnly)
+                Segmented(options: [(false, "Open"), (true, "Done")], selection: $model.showCompleted)
             }
-            Card(padding: 10) {
-                if model.items.isEmpty {
-                    EmptyHint(symbol: "checklist",
-                              text: model.showCompleted ? "Nothing ticked off yet." : "Nothing to do. To-dos from your meetings land here.")
-                        .padding(6)
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
-                            if index > 0 { RowDivider() }
-                            ActionItemRow(item: item, store: model.controller.store,
-                                          meetingTitle: item.meetingID.flatMap { model.titles[$0] }) { t in
-                                if let id = item.meetingID { open(MeetingFocus(meetingID: id, time: t)) }
-                            }
-                            .padding(.horizontal, 6)
+            .padding(.horizontal, 18).padding(.vertical, 14)
+            .meetingSurface()
+
+            if model.items.isEmpty {
+                EmptyHint(symbol: "checklist",
+                          text: model.showCompleted ? "Nothing ticked off yet." : "Nothing to do. To-dos from your meetings land here.")
+                    .padding(18).meetingSurface()
+            } else {
+                VStack(spacing: 16) {
+                    ForEach(model.items) { item in
+                        ActionItemRow(item: item, store: model.controller.store,
+                                      meetingTitle: item.meetingID.flatMap { model.titles[$0] }) { t in
+                            if let id = item.meetingID { open(MeetingFocus(meetingID: id, time: t)) }
                         }
+                        .padding(.horizontal, 18)
+                        .meetingSurface()
                     }
                 }
             }
@@ -996,7 +1031,7 @@ struct ToDosPage: View {
     }
 }
 
-/// Two or three options in a pill, like the speaker filter.
+/// Shared by the owner, completion and transcript filters.
 struct Segmented<Value: Hashable>: View {
     var options: [(Value, String)]
     @Binding var selection: Value
@@ -1006,18 +1041,20 @@ struct Segmented<Value: Hashable>: View {
             ForEach(options, id: \.0) { value, label in
                 let on = selection == value
                 Button { withAnimation(.easeOut(duration: 0.15)) { selection = value } } label: {
-                    Text(label).font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(on ? Theme.ink : Theme.inkSecondary)
-                        .padding(.horizontal, 11).padding(.vertical, 5)
-                        .background(Capsule().fill(on ? Theme.card : .clear).shadow(color: .black.opacity(on ? 0.08 : 0), radius: 1, y: 1))
-                        .contentShape(Capsule())
+                    Text(label).font(Theme.font(11.5, .semibold))
+                        .foregroundStyle(on ? Theme.accent : Theme.inkSecondary)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous)
+                            .fill(on ? Theme.selection : .clear))
+                        .contentShape(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
         .padding(2)
-        .background(Capsule().fill(Theme.well))
-        .overlay(Capsule().strokeBorder(Theme.border))
+        .background(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).fill(Theme.well))
+        .overlay(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).strokeBorder(Theme.border))
     }
 }
 
@@ -1032,54 +1069,72 @@ struct ActionItemRow: View {
     private var done: Bool { item.status == .done }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(spacing: 12) {
             Button {
                 try? store.setActionItem(id: item.id!, done: !done)
             } label: {
                 ZStack {
-                    Circle().fill(done ? AnyShapeStyle(Theme.tealGradient) : AnyShapeStyle(Color.clear))
-                        .overlay(Circle().strokeBorder(done ? Color.clear : Theme.borderStrong, lineWidth: 1.5))
-                    if done { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white) }
+                    RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).fill(done ? Theme.accentFill : Color.clear)
+                        .overlay(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).strokeBorder(done ? Color.clear : Theme.borderStrong, lineWidth: 1.5))
+                    if done { Image(systemName: "checkmark").font(Theme.font(9, .bold)).foregroundStyle(Theme.onInk) }
                 }
                 .frame(width: 18, height: 18)
-                .contentShape(Circle())
+                .contentShape(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous))
             }
             .buttonStyle(.plain)
-            .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 4) {
+            .accessibilityLabel(done ? "Reopen to-do" : "Complete to-do")
+            .accessibilityValue(item.text)
+            VStack(alignment: .leading, spacing: 6) {
                 Text(item.text)
-                    .font(Theme.body).strikethrough(done)
+                    .font(Theme.font(14, .medium)).lineSpacing(2).strikethrough(done)
                     .foregroundStyle(done ? Theme.inkTertiary : Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
                     Label(item.ownerLabel, systemImage: item.ownerKind == .me ? "person.fill" : "person")
-                    if let due = item.dueDate.flatMap(DueDate.init) {
-                        Label(due.label, systemImage: "calendar")
-                            .foregroundStyle(due.overdue && !done ? Theme.coral : Theme.inkSecondary)
-                    }
+                        .lineLimit(1).help(item.ownerLabel)
                     if let meetingTitle {
                         Button { jump(item.timeS) } label: {
-                            Label(meetingTitle, systemImage: "person.2.wave.2").lineLimit(1)
+                            HStack(spacing: 5) {
+                                Label(meetingTitle, systemImage: "person.2.wave.2").lineLimit(1)
+                                if let time = item.timeS {
+                                    Text("·")
+                                    Text(TranscriptFormatter.timestamp(time)).monospacedDigit().fixedSize()
+                                }
+                            }
                         }
-                        .buttonStyle(.plain).foregroundStyle(Theme.teal)
+                        .buttonStyle(.plain).foregroundStyle(Theme.accent)
+                        .help("Open \(meetingTitle)")
                     } else if let t = item.timeS {
-                        Button { jump(t) } label: { Label(TranscriptFormatter.timestamp(t), systemImage: "text.quote") }
-                            .buttonStyle(.plain).foregroundStyle(Theme.teal)
+                        Button { jump(t) } label: {
+                            Label(TranscriptFormatter.timestamp(t), systemImage: "text.quote").monospacedDigit()
+                        }
+                        .buttonStyle(.plain).foregroundStyle(Theme.accent)
+                        .help("Show in transcript")
                     }
                 }
                 .font(Theme.caption).foregroundStyle(Theme.inkSecondary)
             }
             Spacer(minLength: 0)
+            if let due = item.dueDate.flatMap(DueDate.init) {
+                Label(due.label, systemImage: "calendar")
+                    .font(Theme.caption).fixedSize()
+                    .accessibilityLabel(due.overdue && !done ? "Overdue, \(due.label)" : "Due \(due.label)")
+                    .foregroundStyle(due.overdue && !done ? Theme.danger : Theme.inkSecondary)
+                    .padding(.vertical, 4).padding(.horizontal, 8)
+                    .background(due.overdue && !done ? Theme.dangerSoft : Theme.well,
+                                in: RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous))
+            }
             Button { editing = true } label: {
-                Image(systemName: "pencil").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.inkSecondary)
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(Theme.well))
+                Image(systemName: "pencil").font(Theme.font(13, .medium))
+                    .foregroundStyle(hover || editing ? Theme.accent : Theme.inkSecondary)
+                    .frame(width: 28, height: 28)
+                    .background(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).fill(Theme.well))
             }
             .buttonStyle(.plain)
-            .opacity(hover || editing ? 1 : 0)
+            .accessibilityLabel("Edit to-do").help("Edit to-do")
             .popover(isPresented: $editing) { EditItemView(item: item, store: store) { editing = false } }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 16)
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .contextMenu {
@@ -1107,7 +1162,7 @@ struct EditItemView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Edit to-do").font(Theme.heading).foregroundStyle(Theme.ink)
+            Text("Edit to-do").font(Theme.editorial(19)).foregroundStyle(Theme.ink)
             TextField("To-do", text: $text, axis: .vertical).lineLimit(1...4)
                 .textFieldStyle(.plain).font(Theme.body)
                 .padding(.horizontal, 10).padding(.vertical, 7)
@@ -1128,7 +1183,7 @@ struct EditItemView: View {
                 }
             }
             HStack(spacing: 10) {
-                Toggle("Due date", isOn: $hasDue).toggleStyle(TealToggleStyle()).font(Theme.caption).frame(width: 110)
+                Toggle("Due date", isOn: $hasDue).toggleStyle(AccentToggleStyle()).font(Theme.caption).frame(width: 110)
                 if hasDue { DatePicker("", selection: $due, displayedComponents: .date).labelsHidden() }
                 Spacer()
             }
@@ -1137,7 +1192,7 @@ struct EditItemView: View {
                     try? store.deleteActionItem(id: item.id!)
                     done()
                 }
-                .buttonStyle(.quiet).foregroundStyle(Theme.coral)
+                .buttonStyle(.quiet).foregroundStyle(Theme.danger)
                 Spacer()
                 Button("Cancel") { done() }.buttonStyle(.quiet).keyboardShortcut(.cancelAction)
                 Button("Save") { save() }.buttonStyle(.accent).keyboardShortcut(.defaultAction)

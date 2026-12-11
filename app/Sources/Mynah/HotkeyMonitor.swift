@@ -10,6 +10,9 @@ final class HotkeyMonitor {
     var onPress: ((Bool) -> Void)?
     var onRelease: (() -> Void)?
     var onEscape: (() -> Void)?
+    /// Another key went down while the hotkey was held: it's being used as a modifier
+    /// (Fn+Delete, Right Command+C), not to dictate.
+    var onChord: (() -> Void)?
     /// ⌃⌥M (meeting recording: pause/resume my mic).
     var onPauseMic: (() -> Void)?
 
@@ -28,7 +31,11 @@ final class HotkeyMonitor {
             monitors.append(m)
         }
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { [weak self] e in
-            if e.keyCode == 53 { self?.onEscape?() }
+            if e.keyCode == 53 {
+                self?.onEscape?()
+            } else if self?.isDown == true, !e.isARepeat {
+                self?.onChord?()
+            }
             if e.keyCode == 46, e.modifierFlags.contains([.control, .option]),
                !e.modifierFlags.contains(.command) { self?.onPauseMic?() }
         }) {

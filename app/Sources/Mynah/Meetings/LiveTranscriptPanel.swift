@@ -45,6 +45,8 @@ final class LiveTranscriptController {
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.isFloatingPanel = true
         panel.level = .statusBar
+        // Always dark, whatever the system appearance, so the colour tokens resolve to their dark values.
+        panel.appearance = NSAppearance(named: .darkAqua)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
@@ -218,58 +220,62 @@ struct LiveTranscriptView: View {
     // The closed state: a dark capsule with the live dot and the call timer.
     private var pill: some View {
         HStack(spacing: 8) {
-            LiveDot(color: Theme.coral)
+            LiveDot(color: Theme.danger)
             Text(meetings.elapsed.isEmpty ? "0:00" : meetings.elapsed)
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded).monospacedDigit())
+                .font(Theme.font(12.5, .semibold).monospacedDigit())
                 .foregroundStyle(Theme.pillText)
         }
-        .padding(.horizontal, 14)
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
+        .padding(.horizontal, 9)
         .frame(height: 32)
-        .background(
-            Capsule().fill(Theme.pill)
-                .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
-                .shadow(color: Theme.coral.opacity(0.25), radius: 12)
-        )
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.1)))
+        .background(Capsule().fill(Theme.pill))
+        .overlay(Capsule().strokeBorder(Theme.borderStrong))
         .padding(1)
         .accessibilityLabel("Live transcript, \(meetings.elapsed)")
     }
 
     private var card: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header.padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)
-            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+        let shape = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            header
+                .padding(18)
+                .background(Theme.peach.opacity(0.08))
+            RowDivider()
             transcript
-            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
-            footer.padding(.horizontal, 12).padding(.vertical, 10)
+            RowDivider()
+            footer
+                .padding(.horizontal, 16).padding(.vertical, 14)
+                .background(Theme.canvas.opacity(0.45))
         }
-        .frame(width: LiveTranscriptController.cardSize.width - 2, height: LiveTranscriptController.cardSize.height - 2)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.pill)
-                .shadow(color: .black.opacity(0.4), radius: 18, y: 8)
-        )
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.1)))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.pill)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Theme.borderStrong))
         .padding(1)
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            LiveDot(color: Theme.coral)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(model.title.isEmpty ? "Recording" : model.title)
-                    .font(Theme.display(14, weight: .semibold)).foregroundStyle(Theme.pillText).lineLimit(1)
-                HStack(spacing: 6) {
-                    Text(meetings.elapsed).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.pillText.opacity(0.6))
-                    if let note = statusNote {
-                        Text("·").foregroundStyle(Theme.pillText.opacity(0.4))
-                        Text(note).font(Theme.caption).foregroundStyle(Theme.amber).lineLimit(1)
-                    }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(model.title.isEmpty ? "Live transcript" : model.title)
+                    .font(Theme.editorial(21)).foregroundStyle(Theme.pillText).lineLimit(1)
+                    .help(model.title)
+                Spacer(minLength: 4)
+                IconButton(symbol: model.pinned ? "pin.fill" : "pin", active: model.pinned,
+                           help: model.pinned ? "Unpin" : "Keep open") { act(.pin) }
+                IconButton(symbol: "xmark", help: "Close") { act(.close) }
+            }
+            HStack(spacing: 6) {
+                LiveDot(color: Theme.danger)
+                Text("Recording").foregroundStyle(Theme.inkSecondary)
+                Text(meetings.elapsed).monospacedDigit().foregroundStyle(Theme.pillText)
+                if let note = statusNote {
+                    Text("·").foregroundStyle(Theme.inkTertiary)
+                    Text(note).foregroundStyle(Theme.live)
                 }
             }
-            Spacer(minLength: 8)
-            IconButton(symbol: model.pinned ? "pin.fill" : "pin", active: model.pinned,
-                       help: model.pinned ? "Unpin" : "Keep open") { act(.pin) }
-            IconButton(symbol: "xmark", help: "Close") { act(.close) }
+            .font(Theme.caption)
         }
     }
 
@@ -278,14 +284,14 @@ struct LiveTranscriptView: View {
         if meetings.permissionProblem { return "can't hear the call" }
         if r.paused { return "mic paused" }
         if meetings.teamsMuted == true, settings.data.meetings.teamsMuteDetection { return "muted in Teams" }
-        if meetings.teamsMuteUnreadable { return "can't see Teams mute" }
+        if meetings.teamsMuteUnreadable { return "Teams mute unknown" }
         return nil
     }
 
     private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     if model.lines.isEmpty {
                         listening
                     } else {
@@ -296,7 +302,7 @@ struct LiveTranscriptView: View {
                         Color.clear.frame(height: 2).id("end")
                     }
                 }
-                .padding(16)
+                .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .onAppear { proxy.scrollTo("end", anchor: .bottom) }
@@ -309,15 +315,15 @@ struct LiveTranscriptView: View {
     private var listening: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Waveform(levels: LiveTranscriptView.rest, tint: Theme.pillText.opacity(0.35),
+                Waveform(levels: LiveTranscriptView.rest, tint: Theme.peach.opacity(0.75),
                          barWidth: 3, spacing: 3, minHeight: 3, maxHeight: 14)
-                Text("Listening").font(Theme.body.weight(.medium)).foregroundStyle(Theme.pillText.opacity(0.8))
+                Text("Listening").font(Theme.font(13, .medium)).foregroundStyle(Theme.pillText.opacity(0.8))
             }
-            Text("Words show up here a few seconds after they're said. You and everyone else are kept apart.")
-                .font(Theme.caption).foregroundStyle(Theme.pillText.opacity(0.5))
+            Text("The transcript will appear in a few seconds, with separate labels for you and other speakers.")
+                .font(Theme.caption).foregroundStyle(Theme.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.top, 6)
+        .padding(18)
     }
 
     private static let rest: [Float] = (0..<10).map { i in 0.15 + 0.5 * abs(sinf(Float(i) * 0.9)) }
@@ -328,7 +334,7 @@ struct LiveTranscriptView: View {
                 PillButton(symbol: r.paused ? "mic.fill" : "mic.slash", title: r.paused ? "Resume mic" : "Pause mic") {
                     meetings.togglePauseMic()
                 }
-                PillButton(symbol: "stop.fill", title: "Stop", tint: Theme.coral) { meetings.stop(discard: false) }
+                PillButton(symbol: "stop.fill", title: "Stop", tint: Theme.danger) { meetings.stop(discard: false) }
                 Spacer()
                 PillButton(symbol: "arrow.up.forward.square", title: "Open") { meetings.showMeetings(focus: r.meetingID) }
             }
@@ -343,24 +349,32 @@ private struct LiveLine: View {
     var latest: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
                 SpeakerChip(track: line.track, onDark: true)
                 Text(TranscriptFormatter.timestamp(line.startS))
-                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                    .foregroundStyle(Theme.pillText.opacity(0.4))
+                    .font(Theme.caption.monospacedDigit())
+                    .foregroundStyle(Theme.inkTertiary)
+                    .lineLimit(1).minimumScaleFactor(0.85)
             }
+            .frame(width: 54, alignment: .leading)
+            .padding(.top, 2)
             Text(line.text)
-                .font(Theme.body)
-                .foregroundStyle(Theme.pillText.opacity(latest ? 0.95 : 0.7))
+                .font(Theme.editorial(16)).lineSpacing(3)
+                .foregroundStyle(latest ? Theme.pillText : Theme.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18).padding(.vertical, 14)
+        .background(latest ? Theme.peach.opacity(0.07) : Color.clear)
+        .overlay(alignment: .leading) {
+            if latest { Rectangle().fill(Theme.peach).frame(width: 3) }
+        }
     }
 }
 
-/// "You" in teal, everyone else (by name once known) in a neutral tone, so the two
+/// "You" in the accent, everyone else (by name once known) in a neutral tone, so the two
 /// sides of a call read at a glance.
 struct SpeakerChip: View {
     var track: Track
@@ -370,12 +384,12 @@ struct SpeakerChip: View {
     var body: some View {
         let you = track == .you
         Text(you ? "You" : name ?? "Others")
-            .font(.system(size: 10, weight: .bold, design: .rounded))
+            .font(Theme.font(10, .bold))
             .lineLimit(1).truncationMode(.tail)
-            .foregroundStyle(you ? Theme.teal : (onDark ? Theme.pillText.opacity(0.8) : Theme.inkSecondary))
+            .foregroundStyle(you ? (onDark ? Theme.peach : Theme.accent) : (onDark ? Theme.pillText.opacity(0.8) : Theme.inkSecondary))
             .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(Capsule().fill(you ? Theme.tealSoft : (onDark ? Color.white.opacity(0.1) : Theme.well)))
-            .overlay(Capsule().strokeBorder(you ? Theme.teal.opacity(0.3) : (onDark ? Color.white.opacity(0.08) : Theme.border)))
+            .background(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).fill(you ? Theme.accentSoft : (onDark ? Color.white.opacity(0.1) : Theme.well)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).strokeBorder(you ? Theme.accent.opacity(0.3) : (onDark ? Color.white.opacity(0.08) : Theme.border)))
     }
 }
 
@@ -405,14 +419,15 @@ private struct IconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(active ? Theme.teal : Theme.pillText.opacity(hover ? 0.9 : 0.55))
-                .frame(width: 24, height: 24)
-                .background(Circle().fill(Color.white.opacity(hover ? 0.1 : 0)))
-                .contentShape(Circle())
+                .font(Theme.font(11, .semibold))
+                .foregroundStyle(active ? Theme.peach : Theme.pillText.opacity(hover ? 1 : 0.75))
+                .frame(width: 26, height: 26)
+                .background(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).fill(hover ? Color.white.opacity(0.14) : (active ? Theme.accentSoft : .clear)))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .help(help)
+        .accessibilityLabel(help)
         .onHover { hover = $0 }
     }
 }
@@ -426,14 +441,14 @@ private struct PillButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
-                Text(title).font(.system(size: 11.5, weight: .semibold))
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(Theme.font(11, .medium))
+                Text(title).font(Theme.font(12.5, .medium))
             }
-            .foregroundStyle(tint.opacity(hover ? 1 : 0.85))
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(Capsule().fill(Color.white.opacity(hover ? 0.14 : 0.08)))
-            .contentShape(Capsule())
+            .foregroundStyle(tint)
+            .padding(.horizontal, 11).frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).fill(Color.white.opacity(hover ? 0.14 : 0.08)))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
