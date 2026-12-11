@@ -135,6 +135,9 @@ final class EngineClient: ObservableObject {
     private var process: Process?
     private var pollTask: Task<Void, Never>?
     private var generation = 0
+    /// The models the engine should be running, for restarting it after a crash.
+    private var wanted: (asr: String, llm: String?, commandLLM: String?)?
+    private var crashes: [Date] = []
     private var port = 0
     /// Last dictation, command or warm-up: the models are warm for a while after.
     private var lastUse = Date.distantPast
@@ -195,6 +198,7 @@ final class EngineClient: ObservableObject {
     // MARK: lifecycle
 
     func start(asr: String, llm: String?, commandLLM: String?) {
+        wanted = (asr, llm, commandLLM)
         killStaleEngine()
         stop()
         generation += 1
@@ -251,7 +255,7 @@ final class EngineClient: ObservableObject {
             Task { @MainActor in
                 guard let self, self.process === p else { return }
                 self.process = nil
-                self.status = .failed("Engine stopped unexpectedly (code \(p.terminationStatus)). See the engine log.")
+                self.engineDied(code: p.terminationStatus)
             }
         }
         do {
@@ -264,6 +268,28 @@ final class EngineClient: ObservableObject {
         try? "\(proc.processIdentifier)".write(to: Self.pidFile, atomically: true, encoding: .utf8)
         status = .starting
         startPolling(gen: gen)
+    }
+
+    /// The engine exited on its own (a crash, or macOS killed it for memory). Start it
+    /// again, so dictation and a meeting being recorded pick up without a trip to the
+    /// menu; after two restarts in ten minutes, stop and say so.
+    private func engineDied(code: Int32) {
+        try? FileManager.default.removeItem(at: Self.pidFile)
+        let now = Date()
+        crashes = crashes.filter { now.timeIntervalSince($0) < 600 } + [now]
+        guard let wanted, crashes.count <= 2 else {
+            status = .failed("Engine stopped unexpectedly (code \(code)). See the engine log.")
+            return
+        }
+        Self.appendLog("=== \(now) engine exited (code \(code)); restarting\n")
+        pollTask?.cancel()
+        status = .starting
+        let gen = generation
+        Task {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard gen == generation, process == nil else { return }
+            start(asr: wanted.asr, llm: wanted.llm, commandLLM: wanted.commandLLM)
+        }
     }
 
     private func runSetup(_ uv: URL, env: [String: String], args: [String]) async -> Int32 {
@@ -288,6 +314,7 @@ final class EngineClient: ObservableObject {
     }
 
     func stop() {
+        generation += 1  // anything still waiting on the old engine (a restart, a poll) gives up
         pollTask?.cancel()
         pollTask = nil
         if let setupProcess, setupProcess.isRunning { setupProcess.terminate() }
@@ -348,12 +375,27 @@ final class EngineClient: ObservableObject {
                     if health != self.health { self.health = health }
                     if status != self.status { self.status = status }
                 }
+                if self.status == .ready, Self.keepsWarm, Date().timeIntervalSince(self.lastUse) > Self.keepWarmEvery {
+                    self.warmUp()
+                }
                 // Once ready this only watches for errors (a crash is caught by the
                 // termination handler), so poll gently to let the CPU stay idle.
                 let interval: UInt64 = self.status == .ready ? 15 : 1
                 try? await Task.sleep(nanoseconds: interval * 1_000_000_000)
             }
         }
+    }
+
+    /// Idle models get paged out even with the engine's wired limit set: over two months
+    /// of logs, a warm-up after 5-30 idle minutes took 2.5 s or more one time in ten, and
+    /// after two hours 30 s one time in ten, with the dictation queued behind it. Used
+    /// within the last 5 minutes it took ~0.25 s. So the models are touched every 4
+    /// minutes (a ~0.25 s GPU burst), on the Macs with the memory to keep them loaded
+    /// (the engine's rule for wiring) and not in Low Power Mode. Asleep, nothing runs;
+    /// `systemDidWake` covers that.
+    private static let keepWarmEvery: TimeInterval = 240
+    private static var keepsWarm: Bool {
+        ProcessInfo.processInfo.physicalMemory >= 24 << 30 && !ProcessInfo.processInfo.isLowPowerModeEnabled
     }
 
     /// Back from sleep: check on the engine now rather than at the next 15 s poll,
@@ -378,6 +420,7 @@ final class EngineClient: ObservableObject {
 
     func configure(asr: String, llm: String?, commandLLM: String?) async {
         let body: [String: Any] = ["asr": asr, "llm": llm ?? NSNull(), "command_llm": commandLLM ?? NSNull()]
+        wanted = (asr, llm, commandLLM)
         _ = try? await post("/config", body: body, as: [String: Bool].self)
         status = .loading
     }

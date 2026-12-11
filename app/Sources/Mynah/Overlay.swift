@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 @MainActor
@@ -59,6 +60,7 @@ final class OverlayController {
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.isFloatingPanel = true
         panel.level = .statusBar
+        panel.appearance = NSAppearance(named: .darkAqua)  // the pill is always dark
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = false
@@ -113,36 +115,22 @@ final class OverlayController {
 struct OverlayView: View {
     @ObservedObject var model: OverlayModel
 
-    private var live: Bool {
-        if case .recording = model.phase { return true }
-        return false
-    }
-
-    private var command: Bool {
-        switch model.phase {
-        case .recording(true, _), .processing(true): return true
-        default: return false
-        }
-    }
-
-    private var glow: Color { command ? Theme.amber : Theme.teal }
-
     var body: some View {
         VStack {
             Spacer(minLength: 0)
             content
-                .padding(.horizontal, 16)
-                .frame(height: 38)
+                .padding(.horizontal, 14)
+                .frame(height: 48)
                 .background(
-                    Capsule()
+                    RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
                         .fill(Theme.pill)
-                        .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
-                        .shadow(color: glow.opacity(live ? 0.3 : 0), radius: 12)
+                        .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
                 )
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.1)))
-                .scaleEffect(model.visible ? 1 : 0.85, anchor: .bottom)
+                .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.borderStrong))
+                .padding(.horizontal, 18)
+                .scaleEffect(model.visible ? 1 : 0.96, anchor: .bottom)
                 .opacity(model.visible ? 1 : 0)
-                .animation(.spring(response: 0.3, dampingFraction: 0.8), value: model.phase)
+                .animation(.easeOut(duration: 0.18), value: model.phase)
             Spacer(minLength: 0).frame(height: 16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -153,53 +141,46 @@ struct OverlayView: View {
         case .hidden:
             EmptyView()
         case let .recording(command, handsFree):
-            HStack(spacing: 10) {
-                if command {
-                    Image(systemName: "wand.and.stars").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.amber)
-                } else {
-                    PulsingDot(color: Theme.teal)
+            HStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    if command {
+                        Image(systemName: "wand.and.stars")
+                            .font(Theme.font(13, .semibold)).foregroundStyle(Theme.live)
+                    } else {
+                        LiveDot(color: Theme.danger)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(command ? "Voice edit" : "Dictation")
+                            .font(Theme.font(12.5, .semibold)).foregroundStyle(Theme.pillText)
+                        if handsFree {
+                            Text("Hands-free").font(Theme.font(11, .medium)).foregroundStyle(Theme.inkSecondary)
+                        }
+                    }
                 }
-                Waveform(levels: model.levels, tint: command ? Theme.amber : Theme.pillText,
-                         barWidth: 3, spacing: 3, minHeight: 3, maxHeight: 22)
-                if handsFree {
-                    Text("hands-free")
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Theme.pillText.opacity(0.55))
-                        .padding(.leading, 2)
-                }
+                Rectangle().fill(Theme.borderStrong).frame(width: 1, height: 22)
+                Waveform(levels: model.levels, tint: command ? Theme.live : Theme.peach,
+                         barWidth: 2.5, spacing: 2.5, minHeight: 3, maxHeight: 24)
+                    .accessibilityHidden(true)
             }
         case let .processing(command):
             HStack(spacing: 10) {
-                ThinkingDots(color: command ? Theme.amber : Theme.teal)
+                ThinkingDots(color: command ? Theme.live : Theme.peach)
                 Text(command ? "Editing" : "Transcribing")
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Theme.pillText.opacity(0.9))
+                    .font(Theme.font(12.5, .medium))
+                    .foregroundStyle(Theme.pillText)
             }
         case let .message(text):
             Text(text)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(Theme.pillText.opacity(0.92))
-                .lineLimit(1)
+                .font(Theme.font(12.5, .medium))
+                .foregroundStyle(Theme.pillText)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
 
-/// The "live" indicator: a dot with a soft breathing ring.
-private struct PulsingDot: View {
-    var color: Color
-    @State private var on = false
-
-    var body: some View {
-        ZStack {
-            Circle().fill(color.opacity(0.3)).frame(width: 14, height: 14)
-                .scaleEffect(on ? 1.15 : 0.7).opacity(on ? 0 : 1)
-            Circle().fill(color).frame(width: 7, height: 7)
-        }
-        .onAppear { withAnimation(.easeOut(duration: 1.1).repeatForever(autoreverses: false)) { on = true } }
-    }
-}
-
-/// Three dots rising in sequence, for the processing state.
+/// Three dots lighting in sequence, for the processing state.
 private struct ThinkingDots: View {
     var color: Color
     @State private var step = 0
@@ -209,8 +190,7 @@ private struct ThinkingDots: View {
         HStack(spacing: 3) {
             ForEach(0..<3, id: \.self) { i in
                 Circle().fill(color).frame(width: 5, height: 5)
-                    .offset(y: step == i ? -3 : 0)
-                    .opacity(step == i ? 1 : 0.55)
+                    .opacity(step == i ? 1 : 0.35)
             }
         }
         .animation(.easeInOut(duration: 0.25), value: step)

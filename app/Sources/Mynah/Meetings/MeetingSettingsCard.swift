@@ -1,7 +1,7 @@
 import MynahCore
 import SwiftUI
 
-/// The Meetings card on the Settings page.
+/// Recording, transcript and storage preferences in Settings.
 struct MeetingsSettingsCard: View {
     @ObservedObject var settings: SettingsStore
     @ObservedObject var engine: EngineClient
@@ -14,78 +14,88 @@ struct MeetingsSettingsCard: View {
     private var enabled: Bool { settings.data.meetings.enabled }
 
     var body: some View {
-        Card(title: "Meetings",
-             subtitle: "Mynah notices Microsoft Teams calls, records the call and your mic as separate tracks, and writes a transcript, notes and to-dos. Other apps can be recorded from the menu bar. Nothing leaves this Mac.") {
-            VStack(spacing: 0) {
-                SettingRow(title: "Record and transcribe calls", detail: unsupported) {
+        VStack(alignment: .leading, spacing: 22) {
+            PreferenceGroup(title: "Meeting capture",
+                            subtitle: "Mynah detects Microsoft Teams calls and records your mic and the call on separate tracks. Start recording other apps from the menu bar. Audio, transcripts, notes and to-dos stay on this Mac.") {
+                PreferenceRow(title: "Record and transcribe calls", detail: unsupported) {
                     Toggle("", isOn: Binding(
                         get: { enabled },
                         set: { on in
                             if on, !settings.data.meetings.consentAcknowledged { showSetup = true } else { m.wrappedValue.enabled = on }
                         }))
-                    .labelsHidden().toggleStyle(TealToggleStyle())
+                    .labelsHidden().toggleStyle(AccentToggleStyle())
+                    .accessibilityLabel("Record and transcribe calls")
                     .disabled(!MeetingController.isSupported || meetings == nil)
                 }
                 if enabled {
                     RowDivider()
-                    SettingRow(title: "When a Teams call starts") {
+                    PreferenceRow(title: "When a Teams call starts") {
                         PickerField(selection: m.autoRecord) {
                             Text("Record automatically").tag(true)
                             Text("Ask me first").tag(false)
                         }
+                        .frame(width: 210).accessibilityLabel("When a Teams call starts")
+                    }
+                    if let meetings {
+                        RowDivider()
+                        SystemAudioRow(meetings: meetings)
+                    }
+                }
+            }
+
+            if enabled {
+                PreferenceGroup(title: "During calls") {
+                    PreferenceRow(title: "Live transcript",
+                                  detail: "Hover over the indicator at the right edge of the screen to read along.") {
+                        Toggle("", isOn: m.liveTranscript).labelsHidden().toggleStyle(AccentToggleStyle())
+                            .accessibilityLabel("Live transcript")
                     }
                     RowDivider()
-                    SettingRow(title: "Live transcript",
-                               detail: "A small pill at the right edge of the screen while a call is recorded. Hover over it to read along.") {
-                        Toggle("", isOn: m.liveTranscript).labelsHidden().toggleStyle(TealToggleStyle())
+                    PreferenceRow(title: "Pause my mic with ⌃⌥M", detail: "Everyone else keeps being transcribed.") {
+                        Toggle("", isOn: m.pauseMicShortcut).labelsHidden().toggleStyle(AccentToggleStyle())
+                            .accessibilityLabel("Pause my mic with ⌃⌥M")
                     }
                     RowDivider()
-                    SettingRow(title: "Pause my mic with ⌃⌥M", detail: "Everyone else keeps being transcribed.") {
-                        Toggle("", isOn: m.pauseMicShortcut).labelsHidden().toggleStyle(TealToggleStyle())
+                    PreferenceRow(title: "Skip me while muted in Teams",
+                                  detail: "Headphones give the cleanest transcript. On speakers, Mynah drops lines your mic picked up from the call.") {
+                        Toggle("", isOn: m.teamsMuteDetection).labelsHidden().toggleStyle(AccentToggleStyle())
+                            .accessibilityLabel("Skip me while muted in Teams")
                     }
-                    RowDivider()
-                    SettingRow(title: "Skip me while muted in Teams",
-                               detail: "Headphones give the cleanest transcript. On speakers, Mynah drops lines your mic picked up from the call.") {
-                        Toggle("", isOn: m.teamsMuteDetection).labelsHidden().toggleStyle(TealToggleStyle())
-                    }
-                    RowDivider()
-                    SettingRow(title: "Recognize speakers",
-                               detail: "After each call, tells the other voices apart and names the ones you've named before. Voiceprints stay on this Mac.") {
+                }
+
+                PreferenceGroup(title: "Notes and recordings") {
+                    PreferenceRow(title: "Recognize speakers",
+                                  detail: "After each call, Mynah identifies voices you’ve named before. Voiceprints stay on this Mac.") {
                         HStack(spacing: 10) {
                             if meetings != nil {
                                 Button("People…") { showPeople = true }.buttonStyle(.quiet)
                             }
-                            Toggle("", isOn: m.recognizeSpeakers).labelsHidden().toggleStyle(TealToggleStyle())
+                            Toggle("", isOn: m.recognizeSpeakers).labelsHidden().toggleStyle(AccentToggleStyle())
+                                .accessibilityLabel("Recognize speakers")
                         }
                     }
                     RowDivider()
-                    SettingRow(title: "Notes model") {
+                    PreferenceRow(title: "Notes model") {
                         PickerField(selection: m.summaryModel) {
                             Text("Same as cleanup model").tag("default")
                             ForEach(llms) { model in
                                 Text("\(model.key) (\(model.params))\(model.downloaded ? "" : "  ↓")").tag(model.key)
                             }
                         }
+                        .frame(width: 210).accessibilityLabel("Notes model")
                     }
                     RowDivider()
-                    SettingRow(title: "Your name", detail: "Helps the notes assign to-dos to you.") {
+                    PreferenceRow(title: "Your name", detail: "Helps the notes assign to-dos to you.") {
                         TextField("Optional", text: m.myName)
-                            .textFieldStyle(.plain).font(Theme.body)
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                            .frame(width: 200)
-                            .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).fill(Theme.well))
-                            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).strokeBorder(Theme.border))
+                            .folioInput().frame(width: 210).accessibilityLabel("Your name")
                     }
                     RowDivider()
-                    SettingRow(title: "Keep meeting audio",
-                               detail: "Transcripts, notes and to-dos stay until you delete them. Audio is about 30 MB an hour.") {
+                    PreferenceRow(title: "Keep meeting audio",
+                                  detail: "Transcripts, notes and to-dos stay until you delete them. Audio is about 30 MB an hour.") {
                         PickerField(selection: m.audioRetention) {
                             ForEach(AudioRetention.allCases) { Text($0.label).tag($0) }
                         }
-                    }
-                    if let meetings {
-                        RowDivider()
-                        SystemAudioRow(meetings: meetings)
+                        .frame(width: 210).accessibilityLabel("Keep meeting audio")
                     }
                 }
             }
@@ -114,8 +124,8 @@ private struct SystemAudioRow: View {
     @ObservedObject var meetings: MeetingController
 
     var body: some View {
-        SettingRow(title: "System audio", detail: "Lets Mynah hear the other people on the call, not your screen.") {
-            HStack(spacing: 10) {
+        PreferenceRow(title: "System audio", detail: "Allows Mynah to hear other people on the call without capturing your screen.") {
+            VStack(alignment: .trailing, spacing: 8) {
                 if meetings.permissionProblem {
                     StatusBadge(kind: .warn, text: "Couldn't hear the last call")
                 } else if meetings.systemAudioVerified {
@@ -140,22 +150,18 @@ struct MeetingSetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .bottomLeading) {
-                Theme.tealGradient
-                LinearGradient(colors: [.clear, Color(hex: 0x0B6E66).opacity(0.55)], startPoint: .top, endPoint: .bottom)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Set up meeting capture").font(Theme.display(22, weight: .bold)).foregroundStyle(.white)
-                    Text("Three quick things before Mynah records a call.")
-                        .font(Theme.body).foregroundStyle(.white.opacity(0.9))
-                }
-                .padding(22)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Set up meeting capture").font(Theme.title).tracking(-0.3).foregroundStyle(Theme.ink)
+                Text("Three things before Mynah records a call.").font(Theme.body).foregroundStyle(Theme.inkSecondary)
             }
-            .frame(height: 104)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(22)
+            .overlay(alignment: .bottom) { RowDivider() }
 
             VStack(alignment: .leading, spacing: 10) {
                 step(1, done: understood, title: "Recording calls",
                      detail: "Recording laws differ by place; in some, everyone on a call must agree. Unlike Teams' own recording, other participants are not told. Only record calls you're allowed to. Audio, transcripts and notes stay on this Mac.") {
-                    Toggle("I understand", isOn: $understood).toggleStyle(TealToggleStyle()).font(Theme.body).frame(width: 130)
+                    Toggle("I understand", isOn: $understood).toggleStyle(AccentToggleStyle()).font(Theme.body).frame(width: 130)
                 }
                 step(2, done: notificationsAsked, title: "Notifications",
                      detail: "So Mynah can tell you when it starts recording and when the notes are ready.") {
@@ -197,16 +203,17 @@ struct MeetingSetupView: View {
         }
         .frame(width: 540)
         .background(Theme.canvas)
+        .font(Theme.body)
     }
 
     private func step<Accessory: View>(_ number: Int, done: Bool, title: String, detail: String,
                                        @ViewBuilder accessory: () -> Accessory) -> some View {
         HStack(alignment: .top, spacing: 14) {
             ZStack {
-                Circle().fill(done ? AnyShapeStyle(Theme.tealGradient) : AnyShapeStyle(Theme.well))
-                    .overlay(Circle().strokeBorder(done ? Color.clear : Theme.borderStrong))
+                RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).fill(done ? Theme.accentFill : Theme.well)
+                    .overlay(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).strokeBorder(done ? Color.clear : Theme.borderStrong))
                 if done {
-                    Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                    Image(systemName: "checkmark").font(Theme.font(11, .bold)).foregroundStyle(Theme.onInk)
                 } else {
                     Text("\(number)").font(Theme.display(12, weight: .bold)).foregroundStyle(Theme.inkSecondary)
                 }
@@ -214,7 +221,7 @@ struct MeetingSetupView: View {
             .frame(width: 24, height: 24)
             .padding(.top, 1)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(Theme.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                Text(title).font(Theme.font(13, .semibold)).foregroundStyle(Theme.ink)
                 Text(detail).font(Theme.caption).foregroundStyle(Theme.inkSecondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
@@ -238,7 +245,7 @@ private struct PeopleSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("People").font(Theme.display(20, weight: .bold)).foregroundStyle(Theme.ink)
+                Text("People").font(Theme.editorial(24)).foregroundStyle(Theme.ink)
                 Text("Name a speaker on a meeting's page to add someone. Their voiceprints never leave this Mac.")
                     .font(Theme.caption).foregroundStyle(Theme.inkSecondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -268,6 +275,7 @@ private struct PeopleSheet: View {
         .padding(22)
         .frame(width: 460)
         .background(Theme.canvas)
+        .font(Theme.body)
         .onAppear(perform: reload)
         .confirmationDialog("Forget everyone's voice?", isPresented: $confirmForget) {
             Button("Forget all voices", role: .destructive) {
@@ -297,12 +305,12 @@ private struct PersonRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(String(person.name.prefix(1)).uppercased())
-                .font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(Theme.teal)
+                .font(Theme.font(12, .bold)).foregroundStyle(Theme.accent)
                 .frame(width: 28, height: 28)
-                .background(Circle().fill(Theme.tealSoft))
+                .background(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).fill(Theme.accentSoft))
             VStack(alignment: .leading, spacing: 1) {
                 TextField("Name", text: $name)
-                    .textFieldStyle(.plain).font(Theme.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                    .textFieldStyle(.plain).font(Theme.font(13, .semibold)).foregroundStyle(Theme.ink)
                     .focused($focused)
                     .onSubmit(commit)
                     .onChange(of: focused) { _, f in if !f { commit() } }
@@ -311,7 +319,7 @@ private struct PersonRow: View {
             }
             Spacer()
             Button { confirmForget = true } label: {
-                Image(systemName: "trash").font(.system(size: 12)).foregroundStyle(Theme.inkSecondary)
+                Image(systemName: "trash").font(Theme.font(12)).foregroundStyle(Theme.inkSecondary)
             }
             .buttonStyle(.plain)
             .help("Forget \(person.name) and their voice")

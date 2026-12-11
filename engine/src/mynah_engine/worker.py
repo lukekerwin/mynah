@@ -73,6 +73,14 @@ class PriorityWorker:
                         return True
         return False
 
+    def cancel_background(self) -> bool:
+        """Flag the running BACKGROUND job (if it has an id) to stop at its next
+        checkpoint(), so a queued job that can't run inline isn't kept waiting."""
+        with self._lock:
+            ids = [j.job_id for j in self._current if j.priority == BACKGROUND and j.job_id]
+            self._cancelled.update(ids)
+        return bool(ids)
+
     def checkpoint(self) -> None:
         """Call from long jobs running on the worker thread."""
         while True:

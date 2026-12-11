@@ -63,6 +63,7 @@ final class AppController: ObservableObject {
     private var permissionTimer: Timer?
 
     private static let tapThreshold: TimeInterval = 0.3
+    private static let chordWindow: TimeInterval = 1
     private static let minSamples = 16_000 / 4
 
     init() {
@@ -72,12 +73,16 @@ final class AppController: ObservableObject {
         hotkey.onPress = { [weak self] command in self?.handlePress(command: command) }
         hotkey.onRelease = { [weak self] in self?.handleRelease() }
         hotkey.onEscape = { [weak self] in self?.cancel() }
+        hotkey.onChord = { [weak self] in self?.handleChord() }
         hotkey.onPauseMic = { [weak self] in
             guard let self, self.settings.data.meetings.pauseMicShortcut else { return }
             self.meetings?.togglePauseMic()
         }
         hotkey.hotkey = settings.data.hotkey
 
+        settings.$data.map(\.appearance).removeDuplicates().dropFirst()
+            .sink { NSApp.appearance = $0.appearance }
+            .store(in: &subscriptions)
         settings.$data.map(\.hotkey).removeDuplicates()
             .sink { [weak self] key in self?.hotkey.hotkey = key }
             .store(in: &subscriptions)
@@ -93,6 +98,7 @@ final class AppController: ObservableObject {
         // Every Accessibility call (other apps' focus, Teams' call window) gives up after
         // 1 s instead of the default ~6 s when the other app is busy.
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1)
+        NSApp.appearance = settings.data.appearance.appearance
         statusBar = StatusBarController(controller: self)
         // Show a Dock icon while any window is open, so the app can be found,
         // reopened, or force-quit like a normal app; hide it again after.
@@ -306,16 +312,26 @@ final class AppController: ObservableObject {
         }
     }
 
+    /// The hotkey turned out to be the modifier of a shortcut (Fn+Delete, Right
+    /// Command+C): drop the recording that its press started. Before this, every such
+    /// shortcut recorded until release, and a quick one left hands-free mode on.
+    /// Only just after the press, so a key bumped mid-sentence doesn't lose the dictation.
+    private func handleChord() {
+        guard case .recording(_, handsFree: false) = phase,
+              Date().timeIntervalSince(pressedAt) < Self.chordWindow else { return }
+        cancel(sound: false)
+    }
+
     /// Esc, or `quietly` when the Mac sleeps or locks: then media we paused stays
     /// paused (resuming would start it playing as the lid closes) and no sound plays.
-    private func cancel(quietly: Bool = false) {
+    private func cancel(quietly: Bool = false, sound: Bool = true) {
         guard case .recording = phase else { return }
         _ = recorder.stop()
         meetings?.setDictating(false)
         if quietly { media.forget() } else { media.resume() }
         phase = .idle
         overlay.hide()
-        if !quietly { play("Bottle") }
+        if sound, !quietly { play("Bottle") }
     }
 
     // MARK: processing

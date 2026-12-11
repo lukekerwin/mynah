@@ -42,41 +42,25 @@ struct OnboardingView: View {
     @State private var practice = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            hero
-            VStack(alignment: .leading, spacing: 10) {
-                step(number: 1, done: controller.microphoneOK, title: "Allow the microphone",
-                     detail: "So Mynah can hear you while you hold the key. Audio never leaves your Mac.") {
-                    Button("Allow") {
-                        Task {
-                            if !(await Permissions.requestMicrophone()) { Permissions.openSettings("Privacy_Microphone") }
-                        }
-                    }
-                    .buttonStyle(.accent)
-                }
-                step(number: 2, done: controller.accessibilityOK, title: "Allow Accessibility",
-                     detail: "For the global hotkey and to type into other apps. Turn on Mynah in the list.") {
-                    Button("Open System Settings") {
-                        Permissions.promptAccessibility()
-                        Permissions.openSettings("Privacy_Accessibility")
-                    }
-                    .buttonStyle(.accent)
-                }
-                modelsStep
-                if settings.data.hotkey == .fn {
-                    step(number: 4, done: false, optional: true, title: "Free up the Globe key",
-                         detail: "System Settings › Keyboard › “Press 🌐 key to” → Do Nothing, so the emoji picker stays out of the way.") {
-                        Button("Keyboard Settings") {
-                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
-                        }
-                        .buttonStyle(.quiet)
-                    }
+        HStack(spacing: 0) {
+            practicePane
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Set up Mynah").font(Theme.title).foregroundStyle(Theme.ink)
+                    Spacer()
+                    let complete = [controller.microphoneOK, controller.accessibilityOK, engine.status == .ready]
+                        .filter { $0 }.count
+                    Text("\(complete) of 3 complete").font(Theme.caption).foregroundStyle(Theme.inkSecondary)
                 }
 
-                practiceBox.padding(.top, 6)
+                ViewThatFits(in: .vertical) {
+                    steps.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { steps }
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
 
                 HStack {
-                    Text(allSet ? "You're all set." : "You can finish the rest later from the menu bar.")
+                    Text(allSet ? "You’re all set." : "You can finish setup later from the menu bar.")
                         .font(Theme.caption).foregroundStyle(Theme.inkSecondary)
                     Spacer()
                     Button(allSet ? "Start dictating" : "Finish later") {
@@ -86,38 +70,67 @@ struct OnboardingView: View {
                     .buttonStyle(AccentButtonStyle(prominent: allSet))
                     .keyboardShortcut(.defaultAction)
                 }
-                .padding(.top, 8)
             }
-            .padding(24)
+            .padding(.horizontal, 28).padding(.top, 38).padding(.bottom, 26)
         }
-        .frame(width: 540)
+        .frame(width: 844, height: 556)
         .background(Theme.canvas)
         .ignoresSafeArea()
+        .font(Theme.body)
     }
 
-    private var hero: some View {
-        ZStack(alignment: .bottomLeading) {
-            Theme.tealGradient
-            // Soft dark vignette so the type reads over the gradient.
-            LinearGradient(colors: [.clear, Color(hex: 0x0B6E66).opacity(0.55)], startPoint: .top, endPoint: .bottom)
-            HStack(alignment: .bottom, spacing: 18) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72)
-                    .shadow(color: .black.opacity(0.3), radius: 10, y: 6)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Welcome to Mynah").font(Theme.display(26, weight: .bold)).foregroundStyle(.white)
-                    HStack(spacing: 7) {
-                        Text("Hold").font(Theme.display(15, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
-                        HotkeyCap(choice: settings.data.hotkey, size: 12)
-                        Text("and talk. Private, on this Mac.")
-                            .font(Theme.display(15, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
+    private var steps: some View {
+        VStack(spacing: 16) {
+            step(symbol: "mic", done: controller.microphoneOK, title: "Allow the microphone",
+                 detail: "Mynah uses your microphone for dictation.") {
+                Button("Allow") {
+                    Task {
+                        if !(await Permissions.requestMicrophone()) { Permissions.openSettings("Privacy_Microphone") }
                     }
                 }
-                Spacer(minLength: 0)
+                .buttonStyle(.accent)
             }
-            .padding(24)
-            .padding(.top, 28)
+            step(symbol: "accessibility", done: controller.accessibilityOK, title: "Allow Accessibility",
+                 detail: controller.accessibilityOK
+                    ? "Mynah can use your shortcut and type into other apps."
+                    : "Turn on Mynah in the list to use your shortcut and type into other apps.") {
+                Button("Open System Settings") {
+                    Permissions.promptAccessibility()
+                    Permissions.openSettings("Privacy_Accessibility")
+                }
+                .buttonStyle(.accent)
+            }
+            modelsStep
+            if settings.data.hotkey == .fn {
+                step(symbol: "globe", done: false, optional: true, title: "Free up the Globe key",
+                     detail: "In Keyboard Settings, choose “Do Nothing” for “Press Globe key to”.") {
+                    Button("Keyboard Settings") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
+                    }
+                    .buttonStyle(.quiet)
+                }
+            }
         }
-        .frame(height: 170)
+    }
+
+    private var practicePane: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                MynahMark(size: 21)
+                Text("Mynah").font(Theme.editorial(24)).foregroundStyle(Theme.ink)
+            }
+            .padding(.horizontal, 24).padding(.top, 43)
+            Text("Your voice stays on this Mac.")
+                .foregroundStyle(Theme.inkSecondary)
+                .padding(.horizontal, 24).padding(.top, 12)
+            Spacer()
+            SoundLines().frame(height: 100)
+            Spacer()
+            practiceBox.padding(.horizontal, 24).padding(.bottom, 26)
+        }
+        .frame(width: 296)
+        .background(Theme.sidebar)
+        .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
     }
 
     private var allSet: Bool {
@@ -126,91 +139,75 @@ struct OnboardingView: View {
 
     @ViewBuilder private var modelsStep: some View {
         let status = engine.status
-        step(number: 3, done: status == .ready, title: "Download the speech and language models",
+        step(symbol: "arrow.down.circle", done: status == .ready, title: "Download speech and language models",
              detail: modelsDetail(status)) {
             if case .failed = status {
                 Button("Retry") { controller.startEngine() }.buttonStyle(.accent)
             }
         } extra: {
             if case let .downloading(_, done, total) = status, total > 0 {
-                ProgressView(value: Double(done), total: Double(total)).tint(Theme.teal)
+                ProgressView(value: Double(done), total: Double(total)).tint(Theme.accent)
             } else if status.isBusy {
-                ProgressView().progressViewStyle(.linear).tint(Theme.teal)
+                ProgressView().progressViewStyle(.linear).tint(Theme.accent)
             }
         }
     }
 
     private func modelsDetail(_ status: EngineClient.Status) -> String {
         switch status {
-        case .ready: return "Ready. Everything runs locally from now on, no internet needed."
+        case .ready: return "Ready to use offline."
+        case .downloading(_, _, let total) where total > 0: return status.summary
         case .failed: return status.summary
         case .settingUp: return "Installing the engine (one time, about a minute)."
-        default: return "\(status.sentence) About 9 GB, one time."
+        default: return "\(status.sentence) The one-time download is about 9 GB."
         }
     }
 
     private var practiceBox: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Try it").font(Theme.editorial(21)).foregroundStyle(Theme.ink)
             HStack(spacing: 6) {
-                Text("Try it").font(Theme.heading).foregroundStyle(Theme.ink)
-                Spacer()
-                Text("Click in the box, hold").font(Theme.caption).foregroundStyle(Theme.inkSecondary)
-                HotkeyCap(choice: settings.data.hotkey, size: 9, tint: Theme.inkSecondary)
-                Text("say something, let go.").font(Theme.caption).foregroundStyle(Theme.inkSecondary)
+                Text("Hold")
+                HotkeyCap(choice: settings.data.hotkey, size: 12)
+                Text("while you speak.")
             }
+            .foregroundStyle(Theme.inkSecondary)
             TextEditor(text: $practice)
                 .font(Theme.body)
-                .frame(height: 64)
+                .foregroundStyle(Theme.ink)
+                .frame(height: 134)
                 .scrollContentBackground(.hidden)
-                .padding(8)
+                .padding(10)
                 .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).fill(Theme.card))
                 .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).strokeBorder(Theme.borderStrong))
+                .accessibilityLabel("Try dictation")
         }
     }
 
-    private func step<Accessory: View>(number: Int, done: Bool, optional: Bool = false, title: String, detail: String,
-                                       @ViewBuilder accessory: () -> Accessory) -> some View {
-        step(number: number, done: done, optional: optional, title: title, detail: detail, accessory: accessory) { EmptyView() }
-    }
-
-    private func step<Accessory: View, Extra: View>(number: Int, done: Bool, optional: Bool = false, title: String, detail: String,
+    private func step<Accessory: View, Extra: View>(symbol: String, done: Bool, optional: Bool = false,
+                                                    title: String, detail: String,
                                                     @ViewBuilder accessory: () -> Accessory,
-                                                    @ViewBuilder extra: () -> Extra) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            ZStack {
-                Circle().fill(done ? AnyShapeStyle(Theme.tealGradient) : AnyShapeStyle(Theme.well))
-                    .overlay(Circle().strokeBorder(done ? Color.clear : Theme.borderStrong))
-                if done {
-                    Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
-                } else {
-                    Text("\(number)").font(Theme.display(12, weight: .bold)).foregroundStyle(Theme.inkSecondary)
-                }
-            }
-            .frame(width: 24, height: 24)
-            .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(title).font(Theme.body.weight(.semibold)).foregroundStyle(Theme.ink)
-                            if optional {
-                                Text("optional").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.inkTertiary)
-                                    .padding(.horizontal, 5).padding(.vertical, 1)
-                                    .background(Capsule().fill(Theme.well))
-                            }
-                        }
-                        Text(detail).font(Theme.caption).foregroundStyle(Theme.inkSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                                                    @ViewBuilder extra: () -> Extra = { EmptyView() }) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: done ? "checkmark.circle.fill" : symbol)
+                .font(Theme.font(16)).foregroundStyle(done ? Theme.ok : Theme.accent).frame(width: 20)
+                .accessibilityLabel(done ? "Complete" : "Pending")
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text(title).font(Theme.heading).foregroundStyle(Theme.ink)
+                    if optional {
+                        Text("Optional").font(Theme.caption).foregroundStyle(Theme.inkTertiary)
                     }
-                    Spacer(minLength: 8)
-                    if !done { accessory() }
                 }
+                Text(detail).font(Theme.body).foregroundStyle(Theme.inkSecondary)
+                    .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                 extra()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !done { accessory().fixedSize() }
         }
-        .padding(14)
+        .padding(.horizontal, 18).padding(.vertical, 14)
         .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.card))
         .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.border))
-        .animation(.easeOut(duration: 0.2), value: done)
     }
 }

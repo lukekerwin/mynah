@@ -10,7 +10,8 @@ alone unless they're the exact term.
 
 import re
 from difflib import SequenceMatcher
-from functools import cache
+from dataclasses import dataclass
+from functools import cache, lru_cache
 from pathlib import Path
 
 import jellyfish
@@ -31,6 +32,11 @@ def _common_words() -> frozenset[str]:
     return frozenset(w for w in path.read_text().split() if w.islower())
 
 
+def preload() -> None:
+    """Read the word list now (~30 ms) rather than during the first dictation."""
+    _common_words()
+
+
 def _letters(s: str) -> str:
     return re.sub(r"[^a-z]", "", s.lower())
 
@@ -46,41 +52,89 @@ def _key(letters: str) -> str:
     return jellyfish.metaphone(letters).replace("0", "T") if letters else ""
 
 
-def _similarity(span: str, term: str, letters: str, key: str, term_letters: str, term_key: str) -> float:
+@dataclass(frozen=True)
+class _Term:
+    text: str
+    letters: str
+    key: str  # metaphone of `letters`
+
+
+@dataclass(frozen=True)
+class _Index:
+    """A vocabulary prepared for lookup, so each span is compared only with the terms
+    it could match instead of with every term."""
+    by_alnum: dict[str, tuple[str, ...]]  # terms with digits ("S3"), by letters+digits
+    by_letters: dict[str, tuple[_Term, ...]]  # the rest, by letters alone
+    by_sound: dict[str, tuple[_Term, ...]]  # the rest, by first metaphone character
+
+
+@lru_cache(maxsize=8)
+def _index(vocab: tuple[str, ...]) -> _Index:
+    by_alnum: dict[str, list[str]] = {}
+    by_letters: dict[str, list[_Term]] = {}
+    by_sound: dict[str, list[_Term]] = {}
+    for text in dict.fromkeys(v.strip() for v in vocab):
+        if not _alnum(text):
+            continue
+        if any(ch.isdigit() for ch in text):
+            # "S3", "M2", "GPT4": phonetics don't help with digits; these only match
+            # the same letters+digits (spoken digits allowed).
+            by_alnum.setdefault(_alnum(text), []).append(text)
+            continue
+        term = _Term(text, _letters(text), _key(_letters(text)))
+        by_letters.setdefault(term.letters, []).append(term)
+        if term.key:
+            by_sound.setdefault(term.key[0], []).append(term)
+    freeze = lambda d: {k: tuple(v) for k, v in d.items()}  # noqa: E731
+    return _Index(freeze(by_alnum), freeze(by_letters), freeze(by_sound))
+
+
+def _matches(span: str, index: _Index):
+    """Yield (similarity, term) for each dictionary term `span` should become."""
+    for text in index.by_alnum.get(_alnum(span), ()) if index.by_alnum else ():
+        if span != text:
+            yield 1.0, text
+
+    letters = _letters(span)
     words = span.lower().split()
     common = _common_words()
-    if any(ch.isdigit() for ch in term):
-        # "S3", "M2", "GPT4": phonetics don't help with digits; require an exact
-        # letters+digits match (spoken digits allowed).
-        return 1.0 if _alnum(span) == _alnum(term) and span != term else 0.0
-    if letters == term_letters:
+    exact = index.by_letters.get(letters, ())
+    for term in exact:
         # Pure re-casing/re-spacing ("postgres" -> "Postgres", "use effect" -> "useEffect"),
         # except plain English words ("go" shouldn't become "Go" everywhere).
-        if len(words) == 1 and words[0] in common and span.lower() == term.lower():
-            return 0.0
-        return 1.0
-    if any(ch.isdigit() for ch in span):
-        return 0.0
-    if len(letters) < 3 or not key or key[0] != term_key[0]:
-        return 0.0
-    allowed = 1 if len(term_key) >= 3 else 0
-    if jellyfish.levenshtein_distance(key, term_key) > allowed:
-        return 0.0
-    sim = SequenceMatcher(None, letters, term_letters).ratio()
+        if not (len(words) == 1 and words[0] in common and span.lower() == term.text.lower()):
+            yield 1.0, term.text
+
+    # Sounds alike. Everything that depends only on the span is checked first: most
+    # spans are ordinary words and stop here.
+    if len(letters) < 3 or any(ch.isdigit() for ch in span):
+        return
     if len(words) == 1 and words[0].strip("'-") in common:
-        return 0.0
-    if all(w in common for w in words):
+        return
+    key = _key(letters)
+    if not key:
+        return
+    all_common = all(w in common for w in words)
+    for term in index.by_sound.get(key[0], ()):
+        if term.letters == letters:
+            continue  # handled above
+        allowed = 1 if len(term.key) >= 3 else 0
+        if jellyfish.levenshtein_distance(key, term.key) > allowed:
+            continue
+        sim = SequenceMatcher(None, letters, term.letters).ratio()
         # e.g. "super base" -> Supabase is fine, "use the effect" -> useEffect is not
-        if abs(len(letters) - len(term_letters)) > 1 or sim < 0.8:
-            return 0.0
-    return sim if sim >= 0.6 else 0.0
+        if all_common and (abs(len(letters) - len(term.letters)) > 1 or sim < 0.8):
+            continue
+        if sim >= 0.6:
+            yield sim, term.text
 
 
 def apply_vocab(text: str, vocab: list[str]) -> str:
-    terms = [(t, _letters(t)) for t in (v.strip() for v in vocab) if _alnum(t)]
-    if not terms or not text:
+    if not text or not vocab:
         return text
-    terms = [(t, letters, _key(letters)) for t, letters in terms]
+    index = _index(tuple(vocab))
+    if not (index.by_alnum or index.by_letters):
+        return text
     tokens = list(_WORD.finditer(text))
 
     candidates = []  # (similarity, -n_words, first_token, n_words, term)
@@ -91,12 +145,8 @@ def apply_vocab(text: str, vocab: list[str]) -> str:
             span = text[tokens[i].start():tokens[i + n - 1].end()]
             if not _JOINABLE.fullmatch(span):
                 break
-            letters = _letters(span)
-            key = _key(letters)
-            for term, t_letters, t_key in terms:
-                sim = _similarity(span, term, letters, key, t_letters, t_key)
-                if sim:
-                    candidates.append((sim, -n, i, n, term))
+            for sim, term in _matches(span, index):
+                candidates.append((sim, -n, i, n, term))
 
     # Best matches first; skip any that overlap an already-chosen span.
     taken: set[int] = set()

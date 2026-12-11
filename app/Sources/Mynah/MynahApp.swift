@@ -105,87 +105,138 @@ struct MenuPanel: View {
     @ObservedObject var history: HistoryStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header.padding(16)
+        let shape = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            header
+                .padding(.horizontal, 18).padding(.vertical, 15)
+                .background(Theme.sidebar)
+            RowDivider()
 
-            if !controller.accessibilityOK || !controller.microphoneOK {
-                Rectangle().fill(Theme.border).frame(height: 1)
-                MenuAction(symbol: "exclamationmark.triangle.fill", tint: Theme.amber, title: "Permissions needed",
-                           detail: "Mynah can't dictate until they're allowed.") {
-                    controller.showOnboarding(); dismiss()
-                }
+            ViewThatFits(in: .vertical) {
+                actions.fixedSize(horizontal: false, vertical: true)
+                ScrollView { actions }
             }
+            RowDivider()
 
-            if case .downloading(_, let done, let total) = engine.status, total > 0 {
-                ProgressView(value: Double(done), total: Double(total))
-                    .tint(Theme.teal).padding(.horizontal, 16).padding(.bottom, 12)
+            HStack(spacing: 0) {
+                tool("macwindow", "Open Mynah") { open(.home) }
+                tool("checklist", "Setup guide") { controller.showOnboarding(); dismiss() }
+                tool("power", "Quit Mynah") { NSApp.terminate(nil) }
             }
-
-            if let meetings = controller.meetings {
-                Rectangle().fill(Theme.border).frame(height: 1)
-                MenuMeetingSection(meetings: meetings, settings: settings, open: open, dismiss: dismiss)
-            }
-
-            Rectangle().fill(Theme.border).frame(height: 1)
-
-            if history.recent.isEmpty {
-                Text("Recent transcripts will appear here.")
-                    .font(Theme.caption).foregroundStyle(Theme.inkTertiary)
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(history.recent.prefix(4)) { entry in
-                        MenuTranscript(entry: entry)
-                    }
-                }
-                .padding(.vertical, 6)
-                HStack(spacing: 8) {
-                    Button("Paste last") { controller.pasteLast(); dismiss() }.buttonStyle(.quiet)
-                    Button("All history") { open(.history) }.buttonStyle(.quiet)
-                }
-                .padding(.horizontal, 16).padding(.bottom, 12)
-            }
-
-            Rectangle().fill(Theme.border).frame(height: 1)
-
-            VStack(spacing: 0) {
-                MenuAction(symbol: "macwindow", title: "Open Mynah") { open(.home) }
-                MenuAction(symbol: "sparkles", title: "Setup guide") { controller.showOnboarding(); dismiss() }
-                if case .failed = engine.status {
-                    MenuAction(symbol: "arrow.clockwise", title: "Restart engine") { controller.startEngine() }
-                }
-                if MeetingProbe.enabled { debugActions }
-                MenuAction(symbol: "power", title: "Quit Mynah") { NSApp.terminate(nil) }
-            }
-            .padding(.vertical, 6)
+            .padding(6)
+            .background(Theme.sidebar)
         }
-        .frame(width: 320)
+        .frame(width: 364)
+        .frame(maxHeight: (NSScreen.main?.visibleFrame.height ?? 768) - 16)
+        .fixedSize(horizontal: false, vertical: true)
         .background(Theme.canvas)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.borderStrong))
+        .font(Theme.body)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Theme.borderStrong))
         .padding(1)
     }
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                EngineStatusBadge(engine: engine)
-                switch engine.status {
-                case .ready:
-                    HStack(spacing: 6) {
-                        Text("Hold").font(Theme.display(15, weight: .semibold)).foregroundStyle(Theme.ink)
-                        HotkeyCap(choice: settings.data.hotkey, size: 11)
-                        Text("to dictate").font(Theme.display(15, weight: .semibold)).foregroundStyle(Theme.ink)
-                    }
-                case .failed, .downloading:
-                    Text(engine.status.summary).font(Theme.caption).foregroundStyle(Theme.inkSecondary).lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                default:
-                    EmptyView()
+    private var actions: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !controller.accessibilityOK || !controller.microphoneOK {
+                MenuAction(symbol: "exclamationmark.triangle.fill", tint: Theme.liveInk, title: "Permissions needed",
+                           detail: permissionDetail, trailing: "chevron.right") {
+                    controller.showOnboarding(); dismiss()
                 }
+                .padding(.vertical, 4)
+                .background(Theme.liveSoft)
             }
-            Spacer()
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 36, height: 36)
+
+            if let meetings = controller.meetings {
+                MenuMeetingSection(meetings: meetings, settings: settings, open: open, dismiss: dismiss)
+            }
+
+            RowDivider()
+            recent
+            if MeetingProbe.enabled {
+                RowDivider()
+                debugActions
+            }
+        }
+    }
+
+    private var permissionDetail: String {
+        switch (controller.microphoneOK, controller.accessibilityOK) {
+        case (false, false): return "Allow Microphone and Accessibility access."
+        case (false, true): return "Allow Microphone access to dictate."
+        default: return "Allow Accessibility to type into other apps."
+        }
+    }
+
+    @ViewBuilder private var recent: some View {
+        if history.recent.isEmpty {
+            Text("Recent dictations will appear here.")
+                .font(Theme.body).foregroundStyle(Theme.inkSecondary)
+                .padding(18)
+        } else {
+            VStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    Text("Recent dictations").font(Theme.editorial(19)).foregroundStyle(Theme.ink)
+                    Spacer(minLength: 4)
+                    Button("Paste last") { controller.pasteLast(); dismiss() }.buttonStyle(.accent)
+                    Button("All history") { open(.history) }
+                        .buttonStyle(.plain)
+                        .font(Theme.font(12, .medium)).foregroundStyle(Theme.accent)
+                        .padding(.leading, 4)
+                }
+                VStack(spacing: 0) {
+                    ForEach(history.recent.prefix(4)) { entry in
+                        if entry.id != history.recent.first?.id {
+                            RowDivider().padding(.horizontal, 12)
+                        }
+                        MenuTranscript(entry: entry)
+                    }
+                }
+                .padding(.vertical, 3)
+                .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.card))
+                .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.border))
+            }
+            .padding(16)
+        }
+    }
+
+    private func tool(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: symbol).foregroundStyle(Theme.accent).frame(height: 16)
+                Text(label).font(Theme.caption).foregroundStyle(Theme.ink)
+            }.frame(maxWidth: .infinity).padding(.vertical, 8).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                MynahMark(size: 19)
+                Text("Mynah").font(Theme.editorial(22)).foregroundStyle(Theme.ink)
+                Spacer()
+                EngineStatusBadge(engine: engine)
+            }
+            switch engine.status {
+            case .ready:
+                HStack(spacing: 6) {
+                    Text("Hold")
+                    HotkeyCap(choice: settings.data.hotkey, size: 12)
+                    Text("to dictate")
+                }
+                .foregroundStyle(Theme.inkSecondary)
+            case .failed, .downloading:
+                Text(engine.status.summary).font(Theme.caption).foregroundStyle(Theme.inkSecondary).lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                if case .failed = engine.status {
+                    Button("Restart engine") { controller.startEngine() }.buttonStyle(.quiet)
+                }
+                if case .downloading(_, let done, let total) = engine.status, total > 0 {
+                    ProgressView(value: Double(done), total: Double(total)).tint(Theme.accent)
+                }
+            default:
+                EmptyView()
+            }
         }
     }
 
@@ -242,7 +293,7 @@ private struct MenuMeetingSection: View {
             case let .recording(r):
                 recording(r)
             case .asking:
-                MenuAction(symbol: "phone.fill", tint: Theme.amber, title: "Teams call in progress",
+                MenuAction(symbol: "phone.fill", tint: Theme.liveInk, title: "Teams call in progress",
                            detail: "Record and transcribe it on this Mac?") {
                     meetings.recordAskedCall()
                 }
@@ -262,8 +313,11 @@ private struct MenuMeetingSection: View {
                 EmptyView()
             }
             if settings.data.meetings.enabled || hasMeetings {
-                MenuAction(symbol: "person.2.wave.2", title: "Meetings") { open(.meetings) }
-                MenuAction(symbol: "checklist", title: "To-dos") { open(.todos) }
+                HStack(spacing: 0) {
+                    MenuAction(symbol: Page.meetings.symbol, title: Page.meetings.title) { open(.meetings) }
+                    Rectangle().fill(Theme.border).frame(width: 1, height: 18)
+                    MenuAction(symbol: Page.todos.symbol, title: Page.todos.title) { open(.todos) }
+                }
             }
         }
         .padding(.vertical, 6)
@@ -274,25 +328,26 @@ private struct MenuMeetingSection: View {
     private func recording(_ r: MeetingController.Recording) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                LiveDot(color: Theme.coral).padding(.top, 3)
-                VStack(alignment: .leading, spacing: 2) {
+                LiveDot(color: Theme.danger).padding(.top, 3)
+                VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text("Recording").font(Theme.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                        Text("Recording").font(Theme.font(13, .semibold)).foregroundStyle(Theme.ink)
                         Text(meetings.elapsed).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.inkSecondary)
                     }
                     Text(r.title).font(Theme.caption).foregroundStyle(Theme.inkSecondary).lineLimit(1)
                     if let note = statusNote(r) {
-                        Text(note).font(Theme.caption).foregroundStyle(Theme.amber)
+                        Text(note).font(Theme.caption).foregroundStyle(Theme.liveInk)
                     }
                 }
             }
             HStack(spacing: 8) {
                 Button(r.paused ? "Resume mic" : "Pause mic") { meetings.togglePauseMic() }.buttonStyle(.quiet)
                 Button("Stop") { meetings.stop(discard: false); dismiss() }.buttonStyle(.quiet)
+                Spacer(minLength: 0)
                 Button("Open") { meetings.showMeetings(focus: r.meetingID); dismiss() }.buttonStyle(.quiet)
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 8)
+        .padding(.horizontal, 18).padding(.vertical, 10)
     }
 
     private func statusNote(_ r: MeetingController.Recording) -> String? {
@@ -308,11 +363,12 @@ private struct MenuAction: View {
     var tint: Color = Theme.inkSecondary
     var title: String
     var detail: String?
+    var trailing: String?
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            MenuActionLabel(symbol: symbol, tint: tint, title: title, detail: detail)
+            MenuActionLabel(symbol: symbol, tint: tint, title: title, detail: detail, trailing: trailing)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
@@ -329,18 +385,18 @@ private struct MenuActionLabel: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 12, weight: .medium)).foregroundStyle(tint).frame(width: 16)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(Theme.body.weight(.medium)).foregroundStyle(Theme.ink)
+            Image(systemName: symbol).font(Theme.font(14)).foregroundStyle(tint).frame(width: 20)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(Theme.font(13, .medium)).foregroundStyle(Theme.ink)
                 if let detail { Text(detail).font(Theme.caption).foregroundStyle(Theme.inkSecondary) }
             }
             Spacer()
             if let trailing {
-                Image(systemName: trailing).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.inkTertiary)
+                Image(systemName: trailing).font(Theme.font(10, .semibold)).foregroundStyle(Theme.inkTertiary)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? Theme.card : .clear))
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).fill(hover ? Theme.border.opacity(0.5) : .clear))
         .padding(.horizontal, 6)
         .contentShape(Rectangle())
         .onHover { hover = $0 }
@@ -361,15 +417,15 @@ private struct MenuTranscript: View {
         } label: {
             HStack(alignment: .top, spacing: 10) {
                 Text(entry.text.replacingOccurrences(of: "\n", with: " "))
-                    .font(Theme.body).foregroundStyle(Theme.ink).lineLimit(2)
+                    .font(Theme.body).foregroundStyle(Theme.ink).lineSpacing(2).lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(copied ? "Copied" : "Copy").font(Theme.caption.weight(.medium))
-                    .foregroundStyle(copied ? Theme.mint : Theme.teal).opacity(hover || copied ? 1 : 0)
+                Text(copied ? "Copied" : "Copy").font(Theme.font(11.5, .medium))
+                    .foregroundStyle(copied ? Theme.ok : Theme.accent).frame(width: 40, alignment: .trailing)
             }
-            .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? Theme.card : .clear))
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 10).padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).fill(hover ? Theme.border.opacity(0.5) : .clear))
+            .padding(.horizontal, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

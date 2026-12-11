@@ -100,7 +100,7 @@ struct MainWindow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Sidebar(page: page, engine: engine, meetings: controller.meetings) { item in
+            Sidebar(page: page, meetings: controller.meetings) { item in
                 // A sidebar click opens the page from the start: the Meetings list, not
                 // the meeting last opened (also when you're already inside a meeting).
                 page = item
@@ -115,8 +115,8 @@ struct MainWindow: View {
                             .padding(.horizontal, 32)
                             .padding(.top, 40)
                             .padding(.bottom, 32)
-                            .frame(maxWidth: 680, alignment: .leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(maxWidth: 850, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: .center)
                     }
                 }
                 // A new page starts fresh; opening or leaving a meeting starts at the top
@@ -129,6 +129,7 @@ struct MainWindow: View {
         .frame(minWidth: 820, minHeight: 560)
         .background(Theme.canvas)
         .ignoresSafeArea()
+        .font(Theme.body)
         .onReceive(NotificationCenter.default.publisher(for: .mynahShowPage)) { note in
             guard let request = note.object as? PageRequest else { return }
             page = request.page
@@ -183,36 +184,32 @@ extension Notification.Name {
 
 private struct Sidebar: View {
     var page: Page
-    @ObservedObject var engine: EngineClient
     let meetings: MeetingController?
     let select: (Page) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 28, height: 28)
-                Text("Mynah").font(Theme.display(17, weight: .bold)).foregroundStyle(Theme.ink)
+                MynahMark(size: 21)
+                Text("Mynah").font(Theme.editorial(24)).foregroundStyle(Theme.ink)
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 44)
-            .padding(.bottom, 22)
+            .padding(.leading, 22)
+            .padding(.top, 43)
+            .padding(.bottom, 18)
 
-            VStack(spacing: 2) {
-                ForEach(Page.allCases.filter { $0 != .about }) { item in
-                    SidebarItem(page: item, selected: page == item, meetings: item == .meetings ? meetings : nil) { select(item) }
+            ForEach(Page.allCases) { item in
+                if item == .dictionary {
+                    RowDivider().padding(.horizontal, 22).padding(.vertical, 10)
                 }
+                if item == .settings {
+                    Spacer(minLength: 8)
+                    SoundLines().frame(maxHeight: 76).padding(.bottom, 16)
+                }
+                SidebarItem(page: item, selected: page == item, meetings: item == .meetings ? meetings : nil) { select(item) }
+                    .padding(.horizontal, 12)
             }
-            .padding(.horizontal, 10)
-
-            Spacer()
-
-            VStack(alignment: .leading, spacing: 10) {
-                SidebarItem(page: .about, selected: page == .about) { select(.about) }
-                    .padding(.horizontal, 10)
-                EngineStatusBadge(engine: engine).padding(.horizontal, 20)
-            }
-            .padding(.bottom, 16)
         }
+        .padding(.bottom, 16)
         .frame(width: Theme.sidebarWidth)
         .background(Theme.sidebar)
     }
@@ -227,23 +224,21 @@ private struct SidebarItem: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: page.symbol)
-                    .font(.system(size: 13, weight: .medium))
-                    .frame(width: 18)
-                    .foregroundStyle(selected ? Theme.teal : Theme.inkSecondary)
+                    .font(Theme.font(14))
+                    .frame(width: 20)
                 Text(page.title)
-                    .font(.system(size: 13, weight: selected ? .semibold : .medium))
-                    .foregroundStyle(selected ? Theme.ink : Theme.inkSecondary)
+                    .font(Theme.font(13, selected ? .semibold : .regular))
                 Spacer()
                 if let meetings { SidebarLive(meetings: meetings) }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
+            .foregroundStyle(selected ? Theme.accent : (hover ? Theme.ink : Theme.inkSecondary))
+            .padding(.horizontal, 12)
+            .frame(height: 40)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(selected ? Theme.card : (hover ? Theme.border : Color.clear))
-                    .shadow(color: .black.opacity(selected ? 0.06 : 0), radius: 1, y: 1)
+                RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+                    .fill(selected ? Theme.selection : (hover ? Theme.border.opacity(0.35) : Color.clear))
             )
             .contentShape(Rectangle())
         }
@@ -257,7 +252,7 @@ private struct SidebarLive: View {
     @ObservedObject var meetings: MeetingController
 
     var body: some View {
-        if meetings.isRecording { LiveDot(color: Theme.coral) }
+        if meetings.isRecording { LiveDot(color: Theme.danger) }
     }
 }
 
@@ -289,37 +284,77 @@ private struct HomePage: View {
     @Binding var page: Page
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            PageHeader(title: greeting, subtitle: "Private dictation, running on this Mac.")
+        let today = Date.now
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text("\(today.formatted(.dateTime.weekday(.wide))), \(today.formatted(.dateTime.month(.wide).day()))")
+                        .font(Theme.title).foregroundStyle(Theme.ink)
+                    Spacer()
+                    EngineStatusBadge(engine: engine)
+                }
+                Text(status).font(Theme.body).foregroundStyle(Theme.inkSecondary)
+            }
 
             if !controller.microphoneOK || !controller.accessibilityOK {
                 PermissionsBanner(controller: controller)
             }
 
-            HeroCard(controller: controller, settings: settings, engine: engine)
+            figures
+            DictationGuide(controller: controller, settings: settings)
+            recentDictations
+        }
+    }
 
-            HStack(spacing: 12) {
-                StatTile(value: history.stats.words.formatted(), label: "words dictated")
-                StatTile(value: history.stats.wordsThisWeek.formatted(), label: "this week")
-                StatTile(value: "\(history.stats.streakDays)", label: history.stats.streakDays == 1 ? "day streak" : "day streak")
-                StatTile(value: latency, label: "avg. turnaround")
+    private var figures: some View {
+        HStack(spacing: 0) {
+            figure("Words today", history.stats.wordsToday.formatted(), primary: true)
+            figure("This week", history.stats.wordsThisWeek.formatted())
+            figure("All time", history.stats.words.formatted())
+            figure("Avg. turnaround", latency)
+        }
+        .padding(.vertical, 16)
+        .homeSurface()
+    }
+
+    private func figure(_ label: String, _ value: String, primary: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value)
+                .font(primary ? Theme.editorial(40).monospacedDigit() : Theme.stat)
+                .foregroundStyle(primary ? Theme.accent : Theme.ink)
+                .lineLimit(1).minimumScaleFactor(0.65)
+                .padding(.bottom, primary ? 0 : 3)
+                .frame(height: 46, alignment: .bottom)
+            Text(label).font(Theme.caption).foregroundStyle(Theme.inkSecondary)
+        }
+        .padding(.horizontal, 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .leading) {
+            if !primary { Rectangle().fill(Theme.border).frame(width: 1, height: 52) }
+        }
+    }
+
+    private var recentDictations: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Recent dictations").font(Theme.editorial(21)).foregroundStyle(Theme.ink)
+                    if !history.recent.isEmpty {
+                        Text("Click a transcript to copy it.").font(Theme.caption).foregroundStyle(Theme.inkSecondary)
+                    }
+                }
+                Spacer()
+                if !history.recent.isEmpty {
+                    Button("See all history") { page = .history }.buttonStyle(.quiet)
+                }
             }
-
-            Card(title: "Recent", subtitle: history.recent.isEmpty ? nil : "Click a transcript to copy it.") {
-                if history.recent.isEmpty {
-                    EmptyHint(symbol: "waveform", text: "Nothing yet. Put your cursor in any text field, hold \(hotkeyName) and say something.")
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(history.recent.prefix(5).enumerated()), id: \.element.id) { index, entry in
-                            if index > 0 { RowDivider() }
-                            TranscriptRow(entry: entry, compact: true)
-                        }
-                    }
-                    HStack {
-                        Spacer()
-                        Button("See all history") { page = .history }.buttonStyle(.quiet)
-                    }
-                    .padding(.top, 12)
+            if history.recent.isEmpty {
+                EmptyHint(symbol: "waveform", text: "Nothing yet. Put your cursor in any text field, hold \(hotkeyName) and say something.")
+                    .padding(18).homeSurface()
+            } else {
+                ForEach(history.recent.prefix(5)) { entry in
+                    TranscriptRow(entry: entry, compact: true)
+                        .homeSurface()
                 }
             }
         }
@@ -332,66 +367,71 @@ private struct HomePage: View {
         return ms == 0 ? "—" : String(format: "%.1f s", Double(ms) / 1000)
     }
 
-    private var greeting: String {
-        let hour = Calendar.current.component(.hour, from: Date())
-        switch hour {
-        case 5..<12: return "Good morning"
-        case 12..<17: return "Good afternoon"
-        case 17..<22: return "Good evening"
-        default: return "Working late"
-        }
-    }
-}
-
-/// The big "hold the key and talk" card with the live waveform.
-private struct HeroCard: View {
-    @ObservedObject var controller: AppController
-    @ObservedObject var settings: SettingsStore
-    @ObservedObject var engine: EngineClient
-
-    var body: some View {
-        Card(padding: 22) {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .center, spacing: 24) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 8) {
-                            Text("Hold").font(Theme.display(22, weight: .semibold)).foregroundStyle(Theme.ink)
-                            HotkeyCap(choice: settings.data.hotkey, size: 16)
-                            Text("and talk.").font(Theme.display(22, weight: .semibold)).foregroundStyle(Theme.ink)
-                        }
-                        Text(instruction)
-                            .font(Theme.body).foregroundStyle(Theme.inkSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 0)
-                    LiveWaveform(controller: controller, model: controller.overlay.model)
-                }
-                HStack(spacing: 18) {
-                    hint("tap for hands-free") { HotkeyCap(choice: settings.data.hotkey, size: 10, tint: Theme.inkSecondary) }
-                    hint("edit the selection") {
-                        KeyCap(label: "⌃", size: 10, tint: Theme.inkSecondary)
-                        HotkeyCap(choice: settings.data.hotkey, size: 10, tint: Theme.inkSecondary)
-                    }
-                    hint("cancel") { KeyCap(label: "esc", size: 10, tint: Theme.inkSecondary) }
-                }
-            }
-        }
-    }
-
-    private func hint<Keys: View>(_ text: String, @ViewBuilder keys: () -> Keys) -> some View {
-        HStack(spacing: 6) {
-            keys()
-            Text(text).font(Theme.caption).foregroundStyle(Theme.inkSecondary).fixedSize()
-        }
-    }
-
-    private var instruction: String {
+    private var status: String {
         switch engine.status {
-        case .ready: return "Text appears wherever your cursor is. Filler words go, punctuation and corrections are applied, and nothing leaves this Mac."
+        case .ready: return "Text appears wherever your cursor is, and nothing leaves this Mac."
+        case .stopped: return "You can dictate as soon as the engine is ready."
         case .failed: return "The engine isn't running. Open Settings to restart it or check the log."
         default: return engine.status.sentence + " You can dictate as soon as it's ready."
         }
     }
+}
+
+private extension View {
+    func homeSurface() -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+        return frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Theme.border))
+    }
+}
+
+/// Keep the live level meter with the shortcuts that start a recording.
+private struct DictationGuide: View {
+    @ObservedObject var controller: AppController
+    @ObservedObject var settings: SettingsStore
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Shortcuts").font(Theme.editorial(19))
+                LiveWaveform(controller: controller, model: controller.overlay.model)
+            }
+            .padding(.horizontal, 20)
+            .frame(maxHeight: .infinity)
+            .background(Theme.accentSoft)
+
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 18) {
+                GridRow {
+                    hotkey
+                    Text("Hold to dictate")
+                    Spacer(minLength: 12)
+                    HStack(spacing: 4) {
+                        KeyCap(label: "⌃", size: 12)
+                        hotkey
+                    }
+                    .gridColumnAlignment(.trailing)
+                    Text("Rewrite selection")
+                }
+                GridRow {
+                    hotkey
+                    Text("Tap for hands-free").help("Tap to start or stop hands-free dictation.")
+                    Spacer(minLength: 12)
+                    KeyCap(label: "esc", size: 12)
+                    Text("Cancel")
+                }
+            }
+            .font(Theme.body)
+            .frame(maxWidth: 432)
+            .frame(maxWidth: .infinity)
+            .padding(22)
+        }
+        .foregroundStyle(Theme.ink)
+        .homeSurface()
+    }
+
+    private var hotkey: some View { HotkeyCap(choice: settings.data.hotkey, size: 12) }
 }
 
 /// Mirrors the overlay's bars while recording; rests as a quiet baseline otherwise.
@@ -407,15 +447,12 @@ private struct LiveWaveform: View {
     var body: some View {
         let recording: Bool = { if case .recording = controller.phase { return true } else { return false } }()
         let command: Bool = { if case .recording(true, _) = controller.phase { return true } else { return false } }()
-        ZStack {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(recording ? (command ? Theme.amberSoft : Theme.tealSoft) : Theme.well)
-            Waveform(levels: recording ? model.levels : Self.rest,
-                     tint: recording ? (command ? Theme.amber : Theme.teal) : Theme.inkTertiary,
-                     barWidth: 4, spacing: 4, minHeight: 4, maxHeight: 40)
-        }
-        .frame(width: 150, height: 84)
-        .animation(.easeOut(duration: 0.2), value: recording)
+        Waveform(levels: recording ? model.levels : Self.rest,
+                 tint: recording ? (command ? Theme.liveInk : Theme.ink) : Theme.accent.opacity(0.6),
+                 barWidth: 2.5, spacing: 2.5, minHeight: 3, maxHeight: 20)
+            .frame(height: 22)
+            .animation(.easeOut(duration: 0.2), value: recording)
+            .accessibilityHidden(true)
     }
 }
 
@@ -434,38 +471,22 @@ struct HotkeyCap: View {
     }
 }
 
-private struct StatTile: View {
-    var value: String
-    var label: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(Theme.stat).foregroundStyle(Theme.ink).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-            Text(label).font(Theme.caption).foregroundStyle(Theme.inkSecondary)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.border))
-    }
-}
-
 private struct PermissionsBanner: View {
     @ObservedObject var controller: AppController
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.amber)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Mynah needs permission to work").font(Theme.body.weight(.semibold)).foregroundStyle(Theme.ink)
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.liveInk)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Mynah needs permission to work").font(Theme.font(13, .semibold)).foregroundStyle(Theme.ink)
                 Text(missing).font(Theme.caption).foregroundStyle(Theme.inkSecondary)
             }
             Spacer()
             Button("Set up") { controller.showOnboarding() }.buttonStyle(.accent)
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.amberSoft))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.amber.opacity(0.35)))
+        .padding(20)
+        .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.liveSoft))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.live.opacity(0.45)))
     }
 
     private var missing: String {
@@ -483,7 +504,7 @@ struct EmptyHint: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.inkTertiary)
+            Image(systemName: symbol).font(Theme.font(18, .medium)).foregroundStyle(Theme.inkTertiary)
             Text(text).font(Theme.body).foregroundStyle(Theme.inkSecondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, 8)
@@ -506,32 +527,40 @@ struct TranscriptRow: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
         } label: {
             HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(entry.text)
-                        .font(Theme.body).foregroundStyle(Theme.ink)
-                        .lineLimit(compact ? 2 : 6)
-                        .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) {
                         if entry.kind == "command" {
-                            Text("Edit").font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(Theme.amber)
+                            Text("Edit").font(Theme.font(10, .semibold))
+                                .foregroundStyle(Theme.liveInk)
                                 .padding(.horizontal, 5).padding(.vertical, 1)
-                                .background(Capsule().fill(Theme.amberSoft))
+                                .background(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).fill(Theme.liveSoft))
                         }
-                        Text(entry.app).font(Theme.caption).foregroundStyle(Theme.inkSecondary)
-                        Text(Self.when(entry.date)).font(Theme.caption).foregroundStyle(Theme.inkTertiary)
-                        if !compact {
-                            Text("\(entry.wordCount) words").font(Theme.caption).foregroundStyle(Theme.inkTertiary)
+                        Text(entry.app).foregroundStyle(Theme.inkSecondary)
+                        if compact {
+                            Text(Self.when(entry.date)).foregroundStyle(Theme.inkTertiary)
+                        } else {
+                            Text(entry.date, style: .time).foregroundStyle(Theme.inkTertiary)
+                            let count = entry.wordCount
+                            Text(count == 1 ? "1 word" : "\(count.formatted()) words")
+                                .foregroundStyle(Theme.inkTertiary).padding(.leading, 6)
                         }
                     }
+                    .font(Theme.caption)
+                    Text(entry.text)
+                        .font(Theme.body).foregroundStyle(Theme.ink)
+                        .lineSpacing(3).lineLimit(compact ? 2 : nil)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 Text(copied ? "Copied" : "Copy")
-                    .font(Theme.caption.weight(.medium))
-                    .foregroundStyle(copied ? Theme.mint : Theme.teal)
-                    .opacity(hover || copied ? 1 : 0)
+                    .font(Theme.font(11.5, .medium))
+                    .foregroundStyle(copied ? Theme.ok : Theme.accent)
+                    .frame(minWidth: 44, alignment: .trailing)
             }
-            .padding(.vertical, 10)
+            .padding(.vertical, 15)
+            .padding(.horizontal, 18)
+            .frame(minHeight: compact ? 86 : nil)
+            .background(hover ? Theme.accentSoft : Color.clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -549,13 +578,19 @@ private struct HistoryPage: View {
     @ObservedObject var history: HistoryStore
     @State private var confirmClear = false
 
+    private func dayHeading(_ date: Date) -> String {
+        let day = "\(date.formatted(.dateTime.weekday(.wide))), \(date.formatted(.dateTime.month(.wide).day()))"
+        return Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
+            ? day : "\(day), \(date.formatted(.dateTime.year()))"
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 22) {
             HStack(alignment: .top) {
-                PageHeader(title: "History", subtitle: "Everything you've dictated, stored only on this Mac.")
+                PageHeader(title: "History", subtitle: "Your dictations stay on this Mac. Click one to copy it.")
                 Spacer()
                 if !history.recent.isEmpty {
-                    Button("Clear history") { confirmClear = true }.buttonStyle(.quiet)
+                    Button("Clear history") { confirmClear = true }.buttonStyle(.quiet).padding(.top, 4)
                         .confirmationDialog("Delete all dictation history?", isPresented: $confirmClear) {
                             Button("Delete", role: .destructive) { history.clear() }
                         } message: {
@@ -563,15 +598,18 @@ private struct HistoryPage: View {
                         }
                 }
             }
-            Card {
-                if history.recent.isEmpty {
-                    EmptyHint(symbol: "clock", text: "Transcripts show up here after you dictate.")
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(history.recent.enumerated()), id: \.element.id) { index, entry in
-                            if index > 0 { RowDivider() }
-                            TranscriptRow(entry: entry)
+            if history.recent.isEmpty {
+                EmptyHint(symbol: "clock", text: "Transcripts show up here after you dictate.")
+                    .padding(18).homeSurface()
+            } else {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    ForEach(Array(history.recent.enumerated()), id: \.element.id) { index, entry in
+                        if index == 0 || !Calendar.current.isDate(entry.date, inSameDayAs: history.recent[index - 1].date) {
+                            Text(dayHeading(entry.date))
+                                .font(Theme.editorial(21)).foregroundStyle(Theme.ink)
+                                .padding(.top, index == 0 ? 0 : 8)
                         }
+                        TranscriptRow(entry: entry).homeSurface()
                     }
                 }
             }
@@ -588,30 +626,51 @@ private struct DictionaryPage: View {
     private var terms: [String] { settings.data.vocabulary.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            PageHeader(title: "Dictionary",
-                       subtitle: "Names, jargon and product terms. Mynah spells these exactly as you write them, even when the recognizer mishears.")
-            Card {
-                HStack(spacing: 10) {
-                    TextField("Add a word or name, e.g. Kubernetes", text: $draft)
-                        .textFieldStyle(.plain)
-                        .font(Theme.body)
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).fill(Theme.well))
-                        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).strokeBorder(Theme.border))
+        VStack(alignment: .leading, spacing: 22) {
+            PageHeader(title: "Dictionary", subtitle: "Give Mynah the exact spelling of names, places and technical terms.")
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Add a word").font(Theme.editorial(19)).foregroundStyle(Theme.ink)
+                HStack(spacing: 12) {
+                    TextField("Add a word", text: $draft,
+                              prompt: Text("Enter a word or name, e.g. Kubernetes").foregroundStyle(Theme.inkTertiary))
+                        .folioInput()
                         .onSubmit(add)
-                    Button("Add") { add() }.buttonStyle(.accent).disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("Add", systemImage: "plus", action: add)
+                        .buttonStyle(.accent).disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .padding(20).homeSurface()
+
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text("Saved words").font(Theme.editorial(21)).foregroundStyle(Theme.ink)
+                    Spacer()
+                    Text(terms.count == 1 ? "1 word" : "\(terms.count) words")
+                        .font(Theme.caption).foregroundStyle(Theme.inkSecondary)
                 }
                 if terms.isEmpty {
-                    EmptyHint(symbol: "character.book.closed", text: "No words yet. Add the names people mishear and Mynah will get them right.")
-                        .padding(.top, 4)
+                    EmptyHint(symbol: "character.book.closed", text: "Start with a name that Mynah often mishears.")
+                        .padding(18).homeSurface()
                 } else {
-                    FlowLayout(spacing: 8) {
-                        ForEach(terms, id: \.self) { term in
-                            Chip(text: term) { settings.data.vocabulary.removeAll { $0 == term } }
+                    let groups = Dictionary(grouping: terms) { $0.prefix(1).uppercased() }
+                    let letters = groups.keys.sorted()
+                    VStack(spacing: 0) {
+                        ForEach(letters, id: \.self) { letter in
+                            HStack(spacing: 0) {
+                                Text(letter).font(Theme.stat).foregroundStyle(Theme.accent)
+                                    .frame(width: 68).frame(maxHeight: .infinity)
+                                    .background(Theme.accentSoft)
+                                FlowLayout(spacing: 10) {
+                                    ForEach(groups[letter] ?? [], id: \.self) { term in
+                                        Chip(text: term) { settings.data.vocabulary.removeAll { $0 == term } }
+                                    }
+                                }
+                                .padding(.horizontal, 18).padding(.vertical, 16)
+                            }
+                            if letter != letters.last { RowDivider() }
                         }
                     }
-                    .padding(.top, 14)
+                    .homeSurface()
                 }
             }
         }
@@ -632,17 +691,31 @@ private struct Chip: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(text).font(Theme.body.weight(.medium)).foregroundStyle(Theme.ink)
+            Text(text).font(Theme.font(13, .medium)).foregroundStyle(Theme.ink)
             Button(action: remove) {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                Image(systemName: "xmark").font(Theme.font(9, .bold))
                     .foregroundStyle(hover ? Theme.ink : Theme.inkTertiary)
+                    .frame(width: 22, height: 28)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(text)")
+            .help("Remove \(text)")
         }
-        .padding(.leading, 11).padding(.trailing, 8).padding(.vertical, 6)
-        .background(Capsule().fill(Theme.well))
-        .overlay(Capsule().strokeBorder(hover ? Theme.borderStrong : Theme.border))
+        .padding(.leading, 11).padding(.trailing, 3)
+        .background(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).fill(Theme.well))
+        .overlay(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).strokeBorder(hover ? Theme.borderStrong : Theme.border))
         .onHover { hover = $0 }
+    }
+}
+
+extension View {
+    func folioInput() -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+        return textFieldStyle(.plain).font(Theme.body).foregroundStyle(Theme.ink)
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(Theme.well, in: shape)
+            .overlay(shape.strokeBorder(Theme.border))
     }
 }
 
@@ -654,7 +727,7 @@ struct FlowLayout: Layout {
         let width = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
             if x > 0, x + size.width > width { x = 0; y += rowHeight + spacing; rowHeight = 0 }
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
@@ -665,7 +738,7 @@ struct FlowLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
             if x > bounds.minX, x + size.width > bounds.maxX { x = bounds.minX; y += rowHeight + spacing; rowHeight = 0 }
             view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
             x += size.width + spacing
@@ -680,21 +753,35 @@ private struct SnippetsPage: View {
     @ObservedObject var settings: SettingsStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 22) {
             HStack(alignment: .top) {
-                PageHeader(title: "Snippets",
-                           subtitle: "Say the trigger phrase and Mynah inserts the expansion instead.")
+                PageHeader(title: "Snippets", subtitle: "Say a short phrase and Mynah inserts the full text.")
                 Spacer()
                 Button("New snippet") { settings.data.snippets.insert(Snippet(trigger: "", text: ""), at: 0) }
-                    .buttonStyle(.accent)
+                    .buttonStyle(.accent).padding(.top, 4)
             }
             if settings.data.snippets.isEmpty {
-                Card {
-                    EmptyHint(symbol: "text.badge.plus",
-                              text: "No snippets yet. Try “my calendar link” → your scheduling URL, or “my address” → your full address.")
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 20) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("When I say").font(Theme.caption).foregroundStyle(Theme.inkSecondary)
+                            Text("“My calendar link”").font(Theme.editorial(21)).foregroundStyle(Theme.ink)
+                        }
+                        .fixedSize()
+                        SoundLines().frame(height: 52)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Insert").font(Theme.caption).foregroundStyle(Theme.inkSecondary)
+                            Text(verbatim: "https://cal.com/you").font(Theme.editorial(21)).foregroundStyle(Theme.accent)
+                        }
+                        .fixedSize()
+                    }
+                    .padding(.horizontal, 20).padding(.vertical, 24).background(Theme.accentSoft)
+                    Text("Create your first snippet for a link, address or reply you use often.")
+                        .font(Theme.body).foregroundStyle(Theme.inkSecondary).padding(20)
                 }
+                .homeSurface()
             } else {
-                VStack(spacing: 12) {
+                VStack(spacing: 16) {
                     ForEach($settings.data.snippets) { $snippet in
                         SnippetCard(snippet: $snippet) {
                             settings.data.snippets.removeAll { $0.id == snippet.id }
@@ -712,38 +799,82 @@ private struct SnippetCard: View {
     @State private var hover = false
 
     var body: some View {
-        Card(padding: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
-                    Text("When I say").font(Theme.caption).foregroundStyle(Theme.inkSecondary).frame(width: 72, alignment: .leading)
-                    TextField("my calendar link", text: $snippet.trigger)
-                        .textFieldStyle(.plain).font(Theme.body.weight(.medium))
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).fill(Theme.well))
-                    Button(action: remove) {
-                        Image(systemName: "trash").font(.system(size: 12))
-                            .foregroundStyle(hover ? Theme.coral : Theme.inkTertiary)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Delete snippet")
-                }
-                HStack(alignment: .top, spacing: 8) {
-                    Text("insert").font(Theme.caption).foregroundStyle(Theme.inkSecondary).frame(width: 72, alignment: .leading)
-                        .padding(.top, 7)
-                    TextField("https://cal.com/you", text: $snippet.text, axis: .vertical)
-                        .lineLimit(1...4)
-                        .textFieldStyle(.plain).font(Theme.body)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).fill(Theme.well))
-                    Color.clear.frame(width: 14)
-                }
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("When I say").font(Theme.heading)
+                TextField("my calendar link", text: $snippet.trigger)
+                    .folioInput().accessibilityLabel("When I say")
             }
+            .frame(width: 190)
+            Image(systemName: "arrow.right").foregroundStyle(Theme.accent)
+                .frame(height: 34).padding(.top, 24)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Insert").font(Theme.heading)
+                TextField("https://cal.com/you", text: $snippet.text, axis: .vertical)
+                    .lineLimit(1...4)
+                    .folioInput().accessibilityLabel("Insert")
+            }
+            Button(action: remove) {
+                Image(systemName: "trash").font(Theme.font(13))
+                    .foregroundStyle(hover ? Theme.danger : Theme.inkTertiary)
+                    .frame(width: 28, height: 34)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Delete snippet")
+            .accessibilityLabel("Delete snippet")
+            .onHover { hover = $0 }
+            .padding(.top, 24)
         }
-        .onHover { hover = $0 }
+        .foregroundStyle(Theme.ink)
+        .padding(20).homeSurface()
     }
 }
 
 // MARK: - Settings
+
+/// A group of related preferences, shared by all four Settings tabs.
+struct PreferenceGroup<Content: View>: View {
+    var title: String
+    var subtitle: String?
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(Theme.editorial(19)).foregroundStyle(Theme.ink)
+                .accessibilityAddTraits(.isHeader)
+            if let subtitle {
+                Text(subtitle).font(Theme.caption).foregroundStyle(Theme.inkSecondary)
+                    .lineSpacing(2).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+            }
+            VStack(alignment: .leading, spacing: 0) { content() }
+                .padding(.top, 4)
+        }
+        .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 4)
+        .homeSurface()
+    }
+}
+
+struct PreferenceRow<Control: View>: View {
+    var title: String
+    var detail: String?
+    @ViewBuilder var control: () -> Control
+
+    var body: some View {
+        HStack(spacing: 24) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(Theme.heading).foregroundStyle(Theme.ink)
+                if let detail {
+                    Text(detail).font(Theme.caption).foregroundStyle(Theme.inkSecondary)
+                        .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            control().fixedSize()
+        }
+        .padding(.vertical, 14)
+    }
+}
 
 private struct SettingsPage: View {
     @ObservedObject var controller: AppController
@@ -753,122 +884,153 @@ private struct SettingsPage: View {
     @State private var microphones = AudioDevices.inputs()
     @State private var models: ModelsResponse?
     @State private var loadError: String?
+    @State private var section = "Dictation"
 
     private var selectedMicConnected: Bool { microphones.contains { $0.uid == settings.data.inputDevice } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            PageHeader(title: "Settings")
-
-            Card(title: "Dictation") {
-                VStack(spacing: 0) {
-                    SettingRow(title: "Hotkey", detail: hotkeyDetail) {
-                        PickerField(selection: $settings.data.hotkey) {
-                            ForEach(HotkeyChoice.allCases) { Text($0.label).tag($0) }
-                        }
-                    }
-                    RowDivider()
-                    SettingRow(title: "AI cleanup", detail: "Remove filler, fix punctuation, apply spoken corrections.") {
-                        Toggle("", isOn: $settings.data.cleanupEnabled).labelsHidden().toggleStyle(TealToggleStyle())
-                    }
-                    RowDivider()
-                    SettingRow(title: "Sounds", detail: "A soft tick when recording starts and stops.") {
-                        Toggle("", isOn: $settings.data.playSounds).labelsHidden().toggleStyle(TealToggleStyle())
-                    }
-                    RowDivider()
-                    SettingRow(title: "Restore clipboard", detail: "Put whatever you had copied back after pasting.") {
-                        Toggle("", isOn: $settings.data.restoreClipboard).labelsHidden().toggleStyle(TealToggleStyle())
-                    }
-                    RowDivider()
-                    SettingRow(title: "Pause media while dictating", detail: "Music and videos pause while you talk and pick up where they left off when you stop.") {
-                        Toggle("", isOn: $settings.data.pauseMedia).labelsHidden().toggleStyle(TealToggleStyle())
-                    }
-                    RowDivider()
-                    SettingRow(title: "Launch at login") {
-                        Toggle("", isOn: $launchAtLogin).labelsHidden().toggleStyle(TealToggleStyle())
-                            .onChange(of: launchAtLogin) { _, enabled in
-                                do {
-                                    if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-                                } catch {
-                                    launchAtLogin = SMAppService.mainApp.status == .enabled
-                                }
-                            }
-                    }
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    PageHeader(title: "Settings")
+                    Spacer()
+                    EngineStatusBadge(engine: engine)
                 }
+                FolioTabs(labels: ["Dictation", "Meetings", "Models", "System"], selection: $section)
             }
-
-            TypedAppsCard(settings: settings)
-
-            Card(title: "Microphone") {
-                VStack(spacing: 0) {
-                    SettingRow(title: "Input", detail: micDetail) {
-                        PickerField(selection: $settings.data.inputDevice) {
-                            if settings.data.inputDevice.isEmpty { Text("System default").tag("") }
-                            ForEach(microphones) { Text($0.name).tag($0.uid) }
-                            if !settings.data.inputDevice.isEmpty, !selectedMicConnected {
-                                Text("Disconnected device").tag(settings.data.inputDevice)
-                            }
-                        }
-                        .onAppear { microphones = AudioDevices.inputs() }
-                    }
-                }
-            }
-
-            MeetingsSettingsCard(settings: settings, engine: engine, meetings: controller.meetings)
-
-            Card(title: "Models", subtitle: "Models marked ↓ download on first use (a few GB). Changes apply automatically.") {
-                VStack(spacing: 0) {
-                    SettingRow(title: "Engine", detail: loadedDetail) {
-                        HStack(spacing: 10) {
-                            EngineStatusBadge(engine: engine)
-                            Button("Restart") { controller.startEngine() }.buttonStyle(.quiet)
-                        }
-                    }
-                    if let models {
-                        RowDivider()
-                        SettingRow(title: "Speech recognition") {
-                            modelPicker(selection: $settings.data.asrModel, options: models.asr, allowNone: false)
-                        }
-                        RowDivider()
-                        SettingRow(title: "Cleanup model") {
-                            modelPicker(selection: $settings.data.llmModel, options: models.llm, allowNone: true)
-                        }
-                        RowDivider()
-                        SettingRow(title: "Command-mode model", detail: "Rewrites selected text when you hold Control too.") {
-                            modelPicker(selection: $settings.data.commandModel,
-                                        options: models.llm.filter { $0.can_command == true }, allowNone: true)
-                        }
-                    } else {
-                        RowDivider()
-                        Text(loadError ?? "Model list appears once the engine is running.")
-                            .font(Theme.caption).foregroundStyle(Theme.inkSecondary).padding(.vertical, 10)
-                    }
-                    RowDivider()
-                    SettingRow(title: "Engine log", detail: "For bug reports.") {
-                        Button("Open log") { NSWorkspace.shared.open(EngineClient.logFile) }.buttonStyle(.quiet)
-                    }
-                }
-            }
-            .task(id: engine.status) { await refreshModels() }
-
-            UpdatesCard(updater: controller.updater)
-
-            Card(title: "Permissions") {
-                VStack(spacing: 0) {
-                    permissionRow("Microphone", granted: controller.microphoneOK, detail: "To hear you.", pane: "Privacy_Microphone")
-                    RowDivider()
-                    permissionRow("Accessibility", granted: controller.accessibilityOK,
-                                  detail: "For the global hotkey, reading the focused app, and pasting or typing text.",
-                                  pane: "Privacy_Accessibility")
-                }
+            switch section {
+            case "Dictation":
+                dictationSettings
+            case "Meetings":
+                MeetingsSettingsCard(settings: settings, engine: engine, meetings: controller.meetings)
+            case "Models":
+                modelSettings
+            default:
+                systemSettings
             }
         }
     }
 
+    @ViewBuilder private var dictationSettings: some View {
+        PreferenceGroup(title: "Recording") {
+            PreferenceRow(title: "Hotkey", detail: hotkeyDetail) {
+                PickerField(selection: $settings.data.hotkey) {
+                    ForEach(HotkeyChoice.allCases) { Text($0.label).tag($0) }
+                }
+                .frame(width: 210).accessibilityLabel("Hotkey")
+            }
+            RowDivider()
+            PreferenceRow(title: "Microphone", detail: micDetail) {
+                PickerField(selection: $settings.data.inputDevice) {
+                    if settings.data.inputDevice.isEmpty { Text("System default").tag("") }
+                    ForEach(microphones) { Text($0.name).tag($0.uid) }
+                    if !settings.data.inputDevice.isEmpty, !selectedMicConnected {
+                        Text("Disconnected device").tag(settings.data.inputDevice)
+                    }
+                }
+                .frame(width: 210).accessibilityLabel("Microphone")
+                .onAppear { microphones = AudioDevices.inputs() }
+            }
+            RowDivider()
+            PreferenceRow(title: "Sounds", detail: "A soft tick when recording starts and stops.") {
+                Toggle("", isOn: $settings.data.playSounds).labelsHidden().toggleStyle(AccentToggleStyle())
+                    .accessibilityLabel("Sounds")
+            }
+            RowDivider()
+            PreferenceRow(title: "Pause media while dictating", detail: "Resume music and videos when you stop dictating.") {
+                Toggle("", isOn: $settings.data.pauseMedia).labelsHidden().toggleStyle(AccentToggleStyle())
+                    .accessibilityLabel("Pause media while dictating")
+            }
+        }
+
+        PreferenceGroup(title: "Text and clipboard") {
+            PreferenceRow(title: "AI cleanup", detail: "Remove filler, fix punctuation, apply spoken corrections.") {
+                Toggle("", isOn: $settings.data.cleanupEnabled).labelsHidden().toggleStyle(AccentToggleStyle())
+                    .accessibilityLabel("AI cleanup")
+            }
+            RowDivider()
+            PreferenceRow(title: "Restore clipboard", detail: "Put whatever you had copied back after pasting.") {
+                Toggle("", isOn: $settings.data.restoreClipboard).labelsHidden().toggleStyle(AccentToggleStyle())
+                    .accessibilityLabel("Restore clipboard")
+            }
+        }
+
+        TypedAppsCard(settings: settings)
+    }
+
+    @ViewBuilder private var modelSettings: some View {
+        PreferenceGroup(title: "Engine") {
+            PreferenceRow(title: "Local engine", detail: loadedDetail) {
+                Button("Restart") { controller.startEngine() }.buttonStyle(.quiet)
+            }
+            RowDivider()
+            PreferenceRow(title: "Engine log", detail: "Include the log when reporting a problem.") {
+                Button("Open log") { NSWorkspace.shared.open(EngineClient.logFile) }.buttonStyle(.quiet)
+            }
+        }
+
+        PreferenceGroup(title: "Models", subtitle: "Models marked ↓ download on first use (a few GB). Changes apply automatically.") {
+            if let models {
+                PreferenceRow(title: "Speech recognition") {
+                    modelPicker(selection: $settings.data.asrModel, options: models.asr, allowNone: false)
+                        .accessibilityLabel("Speech recognition")
+                }
+                RowDivider()
+                PreferenceRow(title: "Cleanup model") {
+                    modelPicker(selection: $settings.data.llmModel, options: models.llm, allowNone: true)
+                        .accessibilityLabel("Cleanup model")
+                }
+                RowDivider()
+                PreferenceRow(title: "Command-mode model", detail: "Rewrites selected text when you hold Control too.") {
+                    modelPicker(selection: $settings.data.commandModel,
+                                options: models.llm.filter { $0.can_command == true }, allowNone: true)
+                        .accessibilityLabel("Command-mode model")
+                }
+            } else {
+                Text(loadError ?? "The model list appears once the engine is running.")
+                    .font(Theme.body).foregroundStyle(Theme.inkSecondary).padding(.vertical, 14)
+            }
+        }
+        .task(id: engine.status) { await refreshModels() }
+    }
+
+    @ViewBuilder private var systemSettings: some View {
+        PreferenceGroup(title: "General") {
+            PreferenceRow(title: "Appearance") {
+                PickerField(selection: $settings.data.appearance) {
+                    ForEach(AppearanceChoice.allCases) { Text($0.label).tag($0) }
+                }
+                .frame(width: 210).accessibilityLabel("Appearance")
+            }
+            RowDivider()
+            PreferenceRow(title: "Launch at login") {
+                Toggle("", isOn: $launchAtLogin).labelsHidden().toggleStyle(AccentToggleStyle())
+                    .accessibilityLabel("Launch at login")
+                    .onChange(of: launchAtLogin) { _, enabled in
+                        do {
+                            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                        } catch {
+                            launchAtLogin = SMAppService.mainApp.status == .enabled
+                        }
+                    }
+            }
+        }
+
+        UpdatesCard(updater: controller.updater)
+
+        PreferenceGroup(title: "Permissions") {
+            permissionRow("Microphone", granted: controller.microphoneOK, detail: "To hear you.", pane: "Privacy_Microphone")
+            RowDivider()
+            permissionRow("Accessibility", granted: controller.accessibilityOK,
+                          detail: "For the global hotkey, reading the focused app, and pasting or typing text.",
+                          pane: "Privacy_Accessibility")
+        }
+    }
+
     private var hotkeyDetail: String {
-        var text = "Hold to talk, tap for hands-free, hold with Control to edit the selection. Esc cancels."
+        var text = "Hold to talk or tap for hands-free. Hold with Control to edit selected text. Press Esc to cancel."
         if settings.data.hotkey == .fn {
-            text += " In System Settings › Keyboard, set “Press 🌐 key to” → Do Nothing so the emoji picker stays away."
+            text += " In System Settings › Keyboard, set the Globe key to “Do Nothing” to keep the emoji picker closed."
         }
         return text
     }
@@ -877,7 +1039,7 @@ private struct SettingsPage: View {
         if !settings.data.inputDevice.isEmpty, !selectedMicConnected {
             return "That microphone isn't connected. Mynah uses the built-in mic until it's back."
         }
-        return "A Bluetooth headset's mic drops its audio to call quality while you dictate."
+        return "Using a Bluetooth headset’s mic lowers playback to call quality."
     }
 
     private var loadedDetail: String? {
@@ -897,10 +1059,11 @@ private struct SettingsPage: View {
                 Text("\(m.key) (\(m.params))\(m.downloaded ? "" : "  ↓")").tag(m.key)
             }
         }
+        .frame(width: 240)
     }
 
     private func permissionRow(_ name: String, granted: Bool, detail: String, pane: String) -> some View {
-        SettingRow(title: name, detail: detail) {
+        PreferenceRow(title: name, detail: detail) {
             if granted {
                 StatusBadge(kind: .ok, text: "Allowed")
             } else {
@@ -917,13 +1080,17 @@ private struct TypedAppsCard: View {
     @ObservedObject var settings: SettingsStore
 
     var body: some View {
-        Card(title: "Type instead of paste",
-             subtitle: "For remote desktops and VMs that block the clipboard. Mynah types the text key by key, which is slower than pasting. Emoji and characters you can't type on your keyboard may not come through.") {
-            FlowLayout(spacing: 8) {
-                ForEach(settings.data.typedApps) { app in
-                    Chip(text: app.name) { settings.data.typedApps.removeAll { $0.bundleID == app.bundleID } }
-                }
+        PreferenceGroup(title: "Type instead of paste") {
+            PreferenceRow(title: "App exceptions", detail: "For remote desktops and virtual machines that block pasting, Mynah can type each key instead. This is slower, and some emoji or special characters may be lost.") {
                 Button("Add app…") { chooseApp() }.buttonStyle(.quiet)
+            }
+            if !settings.data.typedApps.isEmpty {
+                FlowLayout(spacing: 10) {
+                    ForEach(settings.data.typedApps) { app in
+                        Chip(text: app.name) { settings.data.typedApps.removeAll { $0.bundleID == app.bundleID } }
+                    }
+                }
+                .padding(.bottom, 16)
             }
         }
     }
@@ -946,23 +1113,24 @@ private struct UpdatesCard: View {
     @ObservedObject var updater: Updater
 
     var body: some View {
-        Card(title: "Updates") {
-            VStack(spacing: 0) {
-                SettingRow(title: "Version \(Updater.currentVersion)") {
-                    Button("Check now") { updater.checkForUpdates() }.buttonStyle(.quiet).disabled(!updater.canCheck)
-                }
-                RowDivider()
-                SettingRow(title: "Check automatically", detail: "Once a day. Mynah asks before installing.") {
-                    Toggle("", isOn: $updater.automaticallyChecks).labelsHidden().toggleStyle(TealToggleStyle())
-                }
-                RowDivider()
-                SettingRow(title: "Install automatically", detail: "Download updates in the background and install them when Mynah quits.") {
-                    Toggle("", isOn: $updater.automaticallyInstalls).labelsHidden().toggleStyle(TealToggleStyle())
-                }
-                RowDivider()
-                SettingRow(title: "Beta versions", detail: "Get pre-releases with new features before they're stable.") {
-                    Toggle("", isOn: $updater.includeBetas).labelsHidden().toggleStyle(TealToggleStyle())
-                }
+        PreferenceGroup(title: "Updates") {
+            PreferenceRow(title: "Version \(Updater.currentVersion)") {
+                Button("Check now") { updater.checkForUpdates() }.buttonStyle(.quiet).disabled(!updater.canCheck)
+            }
+            RowDivider()
+            PreferenceRow(title: "Check automatically", detail: "Once a day. Mynah asks before installing.") {
+                Toggle("", isOn: $updater.automaticallyChecks).labelsHidden().toggleStyle(AccentToggleStyle())
+                    .accessibilityLabel("Check automatically")
+            }
+            RowDivider()
+            PreferenceRow(title: "Install automatically", detail: "Download updates in the background and install them when Mynah quits.") {
+                Toggle("", isOn: $updater.automaticallyInstalls).labelsHidden().toggleStyle(AccentToggleStyle())
+                    .accessibilityLabel("Install automatically")
+            }
+            RowDivider()
+            PreferenceRow(title: "Beta versions", detail: "Get pre-releases with new features before they're stable.") {
+                Toggle("", isOn: $updater.includeBetas).labelsHidden().toggleStyle(AccentToggleStyle())
+                    .accessibilityLabel("Beta versions")
             }
         }
         .disabled(!Updater.available)
@@ -976,31 +1144,42 @@ private struct AboutPage: View {
     private var version: String { Updater.currentVersion }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            PageHeader(title: "About")
-            Card(padding: 22) {
-                HStack(alignment: .top, spacing: 20) {
-                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 84, height: 84)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Mynah").font(Theme.display(22, weight: .bold)).foregroundStyle(Theme.ink)
-                        Text("Version \(version)").font(Theme.caption).foregroundStyle(Theme.inkSecondary)
-                        Text("Private, on-device dictation. Speech recognition and text cleanup run locally on Apple Silicon with MLX. Nothing you say leaves this Mac.")
-                            .font(Theme.body).foregroundStyle(Theme.inkSecondary).fixedSize(horizontal: false, vertical: true)
-                        Text("Named after the mynah bird, famous for repeating human speech.")
-                            .font(Theme.caption).foregroundStyle(Theme.inkTertiary)
-                        HStack(spacing: 10) {
-                            Button("GitHub") { NSWorkspace.shared.open(AppController.repoURL) }.buttonStyle(.quiet)
-                            Button("Check for updates") { updater.checkForUpdates() }.buttonStyle(.quiet).disabled(!updater.canCheck)
-                            Button("Report an issue") { NSWorkspace.shared.open(AppController.repoURL.appendingPathComponent("issues")) }.buttonStyle(.quiet)
-                        }
-                        .padding(.top, 4)
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(spacing: 18) {
+                VStack(spacing: 6) {
+                    HStack(spacing: 10) {
+                        SoundLines().scaleEffect(x: -1, y: 1)
+                        Image(nsImage: NSApp.applicationIconImage)
+                            .resizable().frame(width: 100, height: 100)
+                            .accessibilityHidden(true)
+                        SoundLines()
                     }
+                    .frame(height: 78).padding(.vertical, 10)
+                    Text("Mynah").font(Theme.title).foregroundStyle(Theme.ink)
+                    Text("Version \(version)").font(Theme.caption).foregroundStyle(Theme.inkSecondary)
+                }
+                VStack(spacing: 10) {
+                    Text("Mynah transcribes and cleans up dictation with MLX on Apple silicon. Nothing you say leaves this Mac.")
+                        .font(Theme.body).foregroundStyle(Theme.inkSecondary)
+                        .lineSpacing(3).frame(maxWidth: 440)
+                    Text("Named after the mynah bird, known for imitating human speech.")
+                        .font(Theme.caption).foregroundStyle(Theme.inkTertiary)
+                }
+                HStack(spacing: 12) {
+                    Button("GitHub") { NSWorkspace.shared.open(AppController.repoURL) }.buttonStyle(.quiet)
+                    Button("Check for updates") { updater.checkForUpdates() }.buttonStyle(.quiet).disabled(!updater.canCheck)
+                    Button("Report an issue") { NSWorkspace.shared.open(AppController.repoURL.appendingPathComponent("issues")) }.buttonStyle(.quiet)
                 }
             }
-            Card(title: "Models and licenses") {
-                Text("Models are downloaded from Hugging Face and covered by their own licenses: NVIDIA Parakeet (CC-BY-4.0), Google Gemma (Gemma Terms of Use), and others listed in the README. Mynah itself is MIT licensed.")
-                    .font(Theme.caption).foregroundStyle(Theme.inkSecondary).fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.center).padding(.vertical, 26).homeSurface()
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Models and licenses").font(Theme.editorial(19)).foregroundStyle(Theme.ink)
+                Text("Mynah is available under the MIT license. Models downloaded from Hugging Face have separate licenses, including CC BY 4.0 for NVIDIA Parakeet and the Gemma Terms of Use for Google Gemma. See the README for other models.")
+                    .font(Theme.body).foregroundStyle(Theme.inkSecondary).lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .padding(20).homeSurface()
         }
     }
 }

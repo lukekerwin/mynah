@@ -16,7 +16,7 @@ final class StatusBarController {
     private weak var previousKey: NSWindow?
     private weak var controller: AppController?
 
-    private static let bird: NSImage? = {
+    private static let mark: NSImage? = {
         let image = NSImage(named: "MenuBarIcon")
         image?.isTemplate = true
         return image
@@ -137,7 +137,7 @@ final class StatusBarController {
         if let symbol {
             button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Mynah")
         } else {
-            button.image = Self.bird ?? NSImage(systemSymbolName: "waveform", accessibilityDescription: "Mynah")
+            button.image = Self.mark ?? NSImage(systemSymbolName: "waveform", accessibilityDescription: "Mynah")
         }
     }
 }
