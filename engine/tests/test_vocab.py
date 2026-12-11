@@ -35,3 +35,12 @@ def test_leaves_ordinary_words_alone():
 def test_empty_inputs():
     assert apply_vocab("", VOCAB) == ""
     assert apply_vocab("hello", []) == "hello"
+
+
+def test_term_with_no_sound():
+    # "W" has no phonetic key; it used to raise IndexError and fail the whole dictation.
+    assert apply_vocab("we were happy with it", ["W", "Supabase"]) == "we were happy with it"
+
+
+def test_repeated_and_blank_terms():
+    assert apply_vocab("on super base", ["Supabase", " Supabase ", "", "  "]) == "on Supabase"

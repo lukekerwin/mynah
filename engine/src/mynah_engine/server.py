@@ -41,7 +41,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
 
-from .asr import SAMPLE_RATE, Asr
+from .asr import SAMPLE_RATE, Asr, has_speech
 from . import downloads
 from .cleanup import Llm
 from .downloads import ensure_downloaded
@@ -49,13 +49,10 @@ from .meeting import MeetingTranscriber
 from .models import ASR_MODELS, DEFAULT_ASR, DEFAULT_COMMAND_LLM, DEFAULT_LLM, LLM_MODELS
 from .prompts import basic_cleanup, is_filler_only
 from .summarize import Summarizer
-from .vocab import apply_vocab
+from .vocab import apply_vocab, preload as preload_vocab
 from .worker import BACKGROUND, NORMAL, URGENT, Cancelled, PriorityWorker
 
 log = logging.getLogger("mynah_engine")
-
-MIN_SPEECH_S = 0.25
-SILENCE_RMS = 0.003
 
 
 class Engine:
@@ -88,6 +85,10 @@ class Engine:
                 raise ValueError(f"unknown {kind} model: {key}")
         self.loading, self.error = True, None
         self.worker.submit(self._load, asr, llm, command_llm, priority=URGENT)
+        # A model load can't run between a summary's tokens, and until it has run the
+        # app shows "Loading models…" and refuses dictation: for minutes, behind a long
+        # summary. Stop the summary instead; the app queues it again.
+        self.worker.cancel_background()
 
     def _load(self, asr: str, llm: str | None, command_llm: str | None) -> None:
         try:
@@ -119,6 +120,7 @@ class Engine:
             import mlx.core as mx
             mx.clear_cache()
             wire_models()
+            preload_vocab()
         except Exception as e:  # surfaced via /health
             log.exception("model load failed")
             self.error = repr(e)
@@ -148,7 +150,7 @@ class Engine:
     def _transcribe(self, audio: np.ndarray, vocab: list[str]) -> tuple[str, float]:
         if not self.asr:
             raise RuntimeError("models not loaded yet")
-        if len(audio) < MIN_SPEECH_S * SAMPLE_RATE or float(np.sqrt(np.mean(audio ** 2))) < SILENCE_RMS:
+        if not has_speech(audio):
             return "", 0.0
         t0 = time.perf_counter()
         raw = self.asr.transcribe(audio, vocab)

@@ -9,6 +9,24 @@ import numpy as np
 from .models import ASR_MODELS, AsrModel, offline_if_cached
 
 SAMPLE_RATE = 16_000
+MIN_SPEECH_S = 0.25
+SILENCE_RMS = 0.003
+
+
+def has_speech(audio: np.ndarray) -> bool:
+    """False for clips too short or too quiet to hold a word. Loudness is judged on
+    the loudest quarter second, not the whole clip: averaged over a long hands-free
+    recording, one sentence after a minute of thinking fell under the threshold and
+    came back as "No speech detected"."""
+    frame = int(MIN_SPEECH_S * SAMPLE_RATE)
+    if len(audio) < frame:
+        return False
+    squares = np.square(audio, dtype=np.float32)
+    whole = len(squares) // frame * frame
+    loudest = float(squares[:whole].reshape(-1, frame).mean(axis=1).max())
+    if whole < len(squares):
+        loudest = max(loudest, float(squares[whole:].mean()))
+    return loudest >= SILENCE_RMS ** 2
 
 
 class Asr:

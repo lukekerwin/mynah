@@ -119,3 +119,26 @@ def test_cancel_running_job_raises_at_checkpoint():
 def test_cancel_unknown_job():
     w = PriorityWorker()
     assert not w.cancel("nope")
+
+
+def test_cancel_background_frees_the_worker_for_a_reload():
+    w = PriorityWorker()
+    log = []
+    started = threading.Event()
+
+    def summary():
+        started.set()
+        while True:
+            time.sleep(0.01)
+            w.checkpoint()
+
+    bg = w.submit(summary, priority=BACKGROUND, job_id="m1")
+    started.wait()
+    reload = w.submit(log.append, "reload", priority=URGENT)  # not inline-safe
+    assert w.cancel_background() is True
+    with pytest.raises(Cancelled):
+        bg.result(timeout=2)
+    reload.result(timeout=2)
+    assert log == ["reload"]
+    assert w.cancel_background() is False  # nothing running now
+    assert w.run(lambda: "next", priority=BACKGROUND, job_id="m1") == "next"  # the flag didn't stick
